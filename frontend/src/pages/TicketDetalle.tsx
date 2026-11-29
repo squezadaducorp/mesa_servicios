@@ -33,10 +33,14 @@ import { CumplimientoChip, EstadoChip, NOMBRES_NOTA, PrioridadChip, SlaBarra, co
 import { Cargando, ErrorCarga, Vacio } from "../components/Comunes";
 import { duracion, fechaHora, tamanoArchivo, tiempoRelativo } from "../utils/formato";
 import TicketDialogos, { estadosDestino, type Dialogo } from "./TicketDialogos";
-import { AlertasTercera, PanelTercera } from "./tercera/TicketTercera";
+import { AlertasTercera, PanelAprobacion, PanelSeguimiento, PanelVinculos } from "./tercera/TicketTercera";
+import { TarjetaDesplegable, TituloTarjeta } from "../components/TituloTarjeta";
+import SpeedIcon from "@mui/icons-material/Speed";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import AlternateEmailIcon from "@mui/icons-material/AlternateEmail";
+import DevicesIcon from "@mui/icons-material/DevicesOther";
 import PanelTareas from "./cuarta/PanelTareas";
 import TicketProblemas from "./ronda4b/TicketProblemas";
-import TiempoTrabajado from "./ronda4c/TiempoTrabajado";
 import { ChipClasificacion } from "../components/ClasificacionTicket";
 import {
   BannerProveedor, BannerSeguir, CasosProveedorTicket, ChipComentarioVisualizador, ChipVisualizadores, DialogoEscalarProveedor, PanelVisualizadores,
@@ -701,15 +705,16 @@ export default function TicketDetalle() {
               )}
             </Box>
           </Paper>
+
         </Stack>
 
         <Stack spacing={2}>
           <Paper sx={{ p: 2.5 }}>
-            <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
-              <Typography variant="h6">SLA</Typography>
-              {t.sla_pausado && <Chip size="small" icon={<PauseCircleIcon />} label="En pausa" color="warning" />}
-              {t.sla_excluido && <Chip size="small" label="Excluido" />}
-            </Stack>
+            <TituloTarjeta icono={<SpeedIcon />} titulo="SLA"
+              accion={<>
+                {t.sla_pausado && <Chip size="small" icon={<PauseCircleIcon />} label="En pausa" color="warning" />}
+                {t.sla_excluido && <Chip size="small" label="Excluido" />}
+              </>} />
             <SlaBarra pct={pct} pausado={t.sla_pausado} />
             <Typography variant="caption" sx={{ color: colorSla(pct), fontWeight: 600 }}>
               {pct >= 100 ? "SLA vencido" : pct >= 90 ? "Crítico: supera el 90 %" : pct >= 75 ? "Próximo a vencer" : "Dentro del plazo"}
@@ -740,15 +745,121 @@ export default function TicketDetalle() {
             </Typography>
           </Paper>
 
-          {a.has("nota_interna") && <TiempoTrabajado tipo="ticket" id={t.id} />}
+          <TarjetaDesplegable id="informacion" icono={<InfoOutlinedIcon />} titulo="Información" resumen={t.solicitante_nombre}>
+            <Typography variant="overline" sx={{ color: "text.secondary", lineHeight: 2 }}>Solicitante</Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 2 }}>
+              <Dato etiqueta="Nombre" valor={t.solicitante_nombre} />
+              <Dato etiqueta="Cargo" valor={t.solicitante_cargo} />
+              <Dato etiqueta="Área" valor={t.area?.nombre} />
+              <Dato etiqueta="Cliente" valor={t.cliente?.nombre} />
+              <Dato etiqueta="Correo" valor={t.correo} />
+              <Dato etiqueta="Teléfono" valor={t.telefono} />
+            </Box>
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="overline" sx={{ color: "text.secondary", lineHeight: 2 }}>Atención</Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 2 }}>
+              <Dato etiqueta="Responsable" valor={t.responsable?.nombre ?? "Sin asignar"} />
+              <Dato etiqueta="Canal" valor={t.canal} />
+              <Dato etiqueta="Asignación" valor={fechaHora(t.fecha_asignacion)} />
+              <Dato etiqueta="Cierre" valor={fechaHora(t.fecha_cierre)} />
+            </Box>
+          </TarjetaDesplegable>
+
+
+          <PanelSeguimiento t={t} />
+
+          <PanelVisualizadores t={t} onCambio={actualizar} />
+
+        {(a.has("copias") || t.copias.length > 0) && (
+          <TarjetaDesplegable id="copias" icono={<AlternateEmailIcon />} titulo="Personas en copia" resumen={t.copias.length || "Ninguna"}
+            accion={a.has("copias") && editandoCopias === null && (
+              <Button size="small" startIcon={<EditIcon />} onClick={() => setEditandoCopias(t.copias.map((c) => c.correo))}>
+                Editar
+              </Button>
+            )}>
+            {editandoCopias === null ? (
+              <>
+                {t.copias.length === 0 ? (
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Nadie en copia. Agregue correos para que también reciban las respuestas y el cierre del ticket.
+                  </Typography>
+                ) : (
+                  <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75 }}>
+                    {t.copias.map((c) => (
+                      <Tooltip key={c.correo} title={ORIGEN_COPIA[c.origen] ?? c.origen}>
+                        <Chip size="small" variant="outlined" label={c.correo} />
+                      </Tooltip>
+                    ))}
+                  </Stack>
+                )}
+              </>
+            ) : (
+              <>
+                <CampoCorreos
+                  etiqueta="Correos en copia"
+                  valor={editandoCopias}
+                  onCambio={setEditandoCopias}
+                  ayuda="Reciben por correo las respuestas al solicitante y el cierre. No ven las notas internas."
+                />
+                <Stack direction="row" spacing={1} sx={{ mt: 1.5, justifyContent: "flex-end" }}>
+                  <Button size="small" onClick={() => setEditandoCopias(null)}>
+                    Cancelar
+                  </Button>
+                  <Button size="small" variant="contained" disabled={guardarCopias.isPending} onClick={() => guardarCopias.mutate(editandoCopias)}>
+                    Guardar
+                  </Button>
+                </Stack>
+              </>
+            )}
+          </TarjetaDesplegable>
+        )}
+
+          <PanelVinculos t={t} onCambio={() => q.refetch()} />
+
+        {puedeIa && (
+          <TarjetaDesplegable id="ia" icono={<AutoAwesomeIcon />} titulo="Asistente IA"
+            resumen={riesgo.data ? `Riesgo ${Math.round(riesgo.data.riesgo)} %` : undefined}>
+            {riesgo.data && (
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  Riesgo de incumplimiento
+                </Typography>
+                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                  <Typography variant="h5" sx={{ color: riesgo.data.riesgo >= 70 ? "error.main" : riesgo.data.riesgo >= 40 ? "warning.main" : "success.main" }}>
+                    {Math.round(riesgo.data.riesgo)} %
+                  </Typography>
+                  <Chip size="small" label={riesgo.data.nivel} />
+                </Stack>
+                {riesgo.data.motivos.map((m) => (
+                  <Typography key={m} variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                    • {m}
+                  </Typography>
+                ))}
+              </Box>
+            )}
+            {(resumen?.texto ?? t.resumen_ia) && (
+              <Alert severity="info" icon={false} sx={{ mb: 1.5, whiteSpace: "pre-wrap" }}>
+                {resumen?.texto ?? t.resumen_ia}
+              </Alert>
+            )}
+            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+              <Button size="small" variant="outlined" onClick={() => resumir.mutate()} disabled={resumir.isPending}>
+                {resumir.isPending ? "Resumiendo…" : "Resumir ticket"}
+              </Button>
+              <Button size="small" variant="outlined" onClick={() => sugerirRespuesta.mutate()} disabled={sugerirRespuesta.isPending}>
+                Sugerir respuesta
+              </Button>
+            </Stack>
+          </TarjetaDesplegable>
+        )}
+
+          <PanelAprobacion t={t} />
 
           {t.servicio && <PanelTareas ticketId={t.id} s={t.servicio} onCambio={() => q.refetch()} />}
 
-          <PanelTercera t={t} onCambio={() => q.refetch()} />
-
           {t.equipo && (
             <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h6" sx={{ mb: 1 }}>Equipo</Typography>
+              <TituloTarjeta icono={<DevicesIcon />} titulo="Equipo" mb={1} />
               <Stack direction="row" spacing={1.2} sx={{ alignItems: "center" }}>
                 <IconoEquipo tipo={t.equipo.tipo} />
                 <Box sx={{ minWidth: 0 }}>
@@ -762,10 +873,7 @@ export default function TicketDetalle() {
 
           {!!t.kb_vistos?.length && (
             <Paper sx={{ p: 2.5 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1 }}>
-                <MenuBookIcon color="primary" />
-                <Typography variant="h6">Ya revisó estos artículos</Typography>
-              </Stack>
+              <TituloTarjeta icono={<MenuBookIcon />} titulo="Ya revisó estos artículos" mb={1} />
               <Typography variant="caption" color="text.secondary">El solicitante los leyó antes de crear el ticket y no le sirvieron.</Typography>
               {t.kb_vistos.map((k) => (
                 <Typography key={k.id} variant="body2" sx={{ mt: 0.8 }}>
@@ -774,113 +882,6 @@ export default function TicketDetalle() {
               ))}
             </Paper>
           )}
-
-          <PanelVisualizadores t={t} onCambio={actualizar} />
-
-          {(a.has("copias") || t.copias.length > 0) && (
-            <Paper sx={{ p: 2.5 }}>
-              <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1 }}>
-                <Typography variant="h6">Personas en copia</Typography>
-                {a.has("copias") && editandoCopias === null && (
-                  <Button size="small" startIcon={<EditIcon />} onClick={() => setEditandoCopias(t.copias.map((c) => c.correo))}>
-                    Editar
-                  </Button>
-                )}
-              </Stack>
-              {editandoCopias === null ? (
-                <>
-                  {t.copias.length === 0 ? (
-                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                      Nadie en copia. Agregue correos para que también reciban las respuestas y el cierre del ticket.
-                    </Typography>
-                  ) : (
-                    <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75 }}>
-                      {t.copias.map((c) => (
-                        <Tooltip key={c.correo} title={ORIGEN_COPIA[c.origen] ?? c.origen}>
-                          <Chip size="small" variant="outlined" label={c.correo} />
-                        </Tooltip>
-                      ))}
-                    </Stack>
-                  )}
-                </>
-              ) : (
-                <>
-                  <CampoCorreos
-                    etiqueta="Correos en copia"
-                    valor={editandoCopias}
-                    onCambio={setEditandoCopias}
-                    ayuda="Reciben por correo las respuestas al solicitante y el cierre. No ven las notas internas."
-                  />
-                  <Stack direction="row" spacing={1} sx={{ mt: 1.5, justifyContent: "flex-end" }}>
-                    <Button size="small" onClick={() => setEditandoCopias(null)}>
-                      Cancelar
-                    </Button>
-                    <Button size="small" variant="contained" disabled={guardarCopias.isPending} onClick={() => guardarCopias.mutate(editandoCopias)}>
-                      Guardar
-                    </Button>
-                  </Stack>
-                </>
-              )}
-            </Paper>
-          )}
-
-          {puedeIa && (
-            <Paper sx={{ p: 2.5 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1.5 }}>
-                <AutoAwesomeIcon color="primary" />
-                <Typography variant="h6">Asistente IA</Typography>
-              </Stack>
-              {riesgo.data && (
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    Riesgo de incumplimiento
-                  </Typography>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                    <Typography variant="h5" sx={{ color: riesgo.data.riesgo >= 70 ? "error.main" : riesgo.data.riesgo >= 40 ? "warning.main" : "success.main" }}>
-                      {Math.round(riesgo.data.riesgo)} %
-                    </Typography>
-                    <Chip size="small" label={riesgo.data.nivel} />
-                  </Stack>
-                  {riesgo.data.motivos.map((m) => (
-                    <Typography key={m} variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                      • {m}
-                    </Typography>
-                  ))}
-                </Box>
-              )}
-              {(resumen?.texto ?? t.resumen_ia) && (
-                <Alert severity="info" icon={false} sx={{ mb: 1.5, whiteSpace: "pre-wrap" }}>
-                  {resumen?.texto ?? t.resumen_ia}
-                </Alert>
-              )}
-              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
-                <Button size="small" variant="outlined" onClick={() => resumir.mutate()} disabled={resumir.isPending}>
-                  {resumir.isPending ? "Resumiendo…" : "Resumir ticket"}
-                </Button>
-                <Button size="small" variant="outlined" onClick={() => sugerirRespuesta.mutate()} disabled={sugerirRespuesta.isPending}>
-                  Sugerir respuesta
-                </Button>
-              </Stack>
-            </Paper>
-          )}
-
-          <Paper sx={{ p: 2.5 }}>
-            <Typography variant="h6" sx={{ mb: 1 }}>
-              Información
-            </Typography>
-            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 2 }}>
-              <Dato etiqueta="Solicitante" valor={t.solicitante_nombre} />
-              <Dato etiqueta="Cargo" valor={t.solicitante_cargo} />
-              <Dato etiqueta="Área" valor={t.area?.nombre} />
-              <Dato etiqueta="Cliente" valor={t.cliente?.nombre} />
-              <Dato etiqueta="Correo" valor={t.correo} />
-              <Dato etiqueta="Teléfono" valor={t.telefono} />
-              <Dato etiqueta="Responsable" valor={t.responsable?.nombre ?? "Sin asignar"} />
-              <Dato etiqueta="Canal" valor={t.canal} />
-              <Dato etiqueta="Asignación" valor={fechaHora(t.fecha_asignacion)} />
-              <Dato etiqueta="Cierre" valor={fechaHora(t.fecha_cierre)} />
-            </Box>
-          </Paper>
         </Stack>
       </Box>
 
