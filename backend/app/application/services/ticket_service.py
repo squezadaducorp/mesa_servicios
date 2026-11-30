@@ -257,7 +257,7 @@ class TicketService:
             recurrente_id=recurrente_id, creado_por_id=creado_por.id if creado_por else None, en_nombre_motivo=motivo,
             clasificacion=categoria.clasificacion or "INTERNA",
         )
-        self.sla.inicializar(t)
+        self.sla.inicializar(t, responsable or solicitante)
         self.repo.add(t)
         self.session.refresh(t)
         self._hist(t, u, "CREACION", None, None, t.numero, ahora=ahora)
@@ -361,6 +361,7 @@ class TicketService:
         t.responsable_id = nuevo.id
         t.responsable = nuevo
         t.fecha_asignacion = ahora
+        self.sla.ajustar_horario(t, nuevo, ahora)
         if t.estado == Estado.NUEVO:
             t.estado = Estado.ASIGNADO
             self._hist(t, por, "CAMBIO_ESTADO", "estado", Estado.NUEVO, Estado.ASIGNADO,

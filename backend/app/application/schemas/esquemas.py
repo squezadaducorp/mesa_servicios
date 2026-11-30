@@ -277,12 +277,18 @@ class HorarioSalida(Modelo):
     nombre: str
     zona_horaria: str
     tramos: list[TramoEntrada]
+    sucursal: str | None = None
+    es_predeterminado: bool = False
+    activo: bool = True
+    usuarios: int = 0   # personas que trabajan con esta jornada
 
 
 class HorarioEntrada(BaseModel):
-    nombre: str
+    nombre: str = Field(min_length=2, max_length=100)
     zona_horaria: str = "America/Guayaquil"
     tramos: list[TramoEntrada]
+    sucursal: str | None = Field(default=None, max_length=50)
+    es_predeterminado: bool | None = None
 
 
 class ExcepcionCalendarioEntrada(BaseModel):
@@ -291,6 +297,7 @@ class ExcepcionCalendarioEntrada(BaseModel):
     hora_inicio: time | None = None
     hora_fin: time | None = None
     descripcion: str = Field(max_length=200)
+    sucursal: str | None = Field(default=None, max_length=50, description="Vacío = todas las sucursales")
 
 
 class ExcepcionCalendarioSalida(ExcepcionCalendarioEntrada, Modelo):
@@ -680,6 +687,8 @@ class UsuarioSalida(Modelo):
     activo: bool
     bloqueado: bool
     ultimo_login: datetime | None
+    sucursal: str | None = None
+    horario_id: int | None = None
 
 
 class UsuarioCrear(BaseModel):
@@ -693,6 +702,8 @@ class UsuarioCrear(BaseModel):
     origen_autenticacion: Literal["LOCAL", "AD", "ENTRA"] = "LOCAL"
     usuario_ad: str | None = None
     clave: str | None = Field(default=None, description="Si se omite, se genera una temporal")
+    sucursal: str | None = None
+    horario_id: int | None = Field(default=None, description="Jornada y turno de almuerzo; vacío = horario predeterminado")
 
 
 class UsuarioEditar(BaseModel):
@@ -705,6 +716,8 @@ class UsuarioEditar(BaseModel):
     activo: bool | None = None
     usuario_ad: str | None = None
     origen_autenticacion: Literal["LOCAL", "AD", "ENTRA"] | None = None
+    sucursal: str | None = None
+    horario_id: int | None = None
 
 
 class ClaveTemporalSalida(Modelo):

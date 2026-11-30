@@ -13,7 +13,7 @@ import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import DialogoTraspaso from "../tercera/Traspaso";
 import { get, patch, post } from "../../api/client";
 import { useCatalogos } from "../../api/hooks";
-import type { Ausencia, Pagina, Rol, UsuarioAdmin } from "../../api/types";
+import type { Ausencia, Horario, Pagina, Rol, UsuarioAdmin } from "../../api/types";
 import { mensajeError, useAviso } from "../../components/Aviso";
 import { Cargando, Encabezado, ErrorCarga } from "../../components/Comunes";
 import { DialogoAusencia } from "../../components/Disponibilidad";
@@ -38,6 +38,9 @@ export default function Usuarios() {
   const ausencias = useQuery({ queryKey: ["ausencias", "equipo"], queryFn: () => get<Ausencia[]>("/ausencias") });
   const ausenciaDeUsuario = (id: number) => (ausencias.data ?? []).find((a) => a.usuario.id === id);
   const roles = useQuery({ queryKey: ["admin", "roles"], queryFn: () => get<Rol[]>("/admin/roles") });
+  const horarios = useQuery({ queryKey: ["admin", "horarios"], queryFn: () => get<Horario[]>("/admin/sla/horarios") });
+  const sucursales = useQuery({ queryKey: ["admin", "sucursales"], queryFn: () => get<string[]>("/admin/sla/sucursales") });
+  const nombreHorario = (id?: number | null) => horarios.data?.find((x) => x.id === id)?.nombre;
   const q = useQuery({
     queryKey: ["admin", "usuarios", texto, rolId, pagina],
     queryFn: () => get<Pagina<UsuarioAdmin>>("/admin/usuarios", { texto, rol_id: rolId || undefined, pagina: pagina + 1, tamano: 25 }),
@@ -59,6 +62,8 @@ export default function Usuarios() {
         supervisor_id: f.supervisor_id || null,
         origen_autenticacion: f.origen_autenticacion ?? "LOCAL",
         usuario_ad: f.usuario_ad || null,
+        sucursal: f.sucursal || null,
+        horario_id: f.horario_id || null,
       };
       if (f.id) return { r: await patch<UsuarioAdmin>(`/admin/usuarios/${f.id}`, { ...datos, activo: f.activo }) };
       return { r: await post<{ usuario: UsuarioAdmin; clave_temporal: string | null }>("/admin/usuarios", { ...datos, correo: f.correo, clave: f.clave || null }) };
@@ -128,6 +133,7 @@ export default function Usuarios() {
                   <TableCell>Correo</TableCell>
                   <TableCell>Rol</TableCell>
                   <TableCell>Área / cargo</TableCell>
+                  <TableCell>Sucursal / horario</TableCell>
                   <TableCell>Origen</TableCell>
                   <TableCell>Estado</TableCell>
                   <TableCell>Último ingreso</TableCell>
@@ -144,6 +150,12 @@ export default function Usuarios() {
                       <Typography variant="body2">{areas.find((a) => a.id === u.area_id)?.nombre ?? "—"}</Typography>
                       <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         {u.cargo}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{u.sucursal ?? "—"}</Typography>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        {nombreHorario(u.horario_id) ?? (u.sucursal ? "Horario predeterminado" : "")}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -243,6 +255,50 @@ export default function Usuarios() {
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <TextField fullWidth label="Cargo" value={form?.cargo ?? ""} onChange={(e) => set("cargo", e.target.value)} />
               <TextField fullWidth label="Teléfono" value={form?.telefono ?? ""} onChange={(e) => set("telefono", e.target.value)} />
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                select
+                fullWidth
+                label="Sucursal (personal de Aducorp)"
+                value={form?.sucursal ?? ""}
+                onChange={(e) => {
+                  const suc = e.target.value;
+                  const propios = (horarios.data ?? []).filter((x) => x.sucursal === suc);
+                  const actual = (horarios.data ?? []).find((x) => x.id === form?.horario_id);
+                  setForm((f) => ({
+                    ...f,
+                    sucursal: suc || null,
+                    // Guayaquil tiene un solo horario: se elige solo. En Quito hay dos turnos: se escoge.
+                    horario_id: !suc ? f?.horario_id ?? null : propios.length === 1 ? propios[0].id : actual?.sucursal === suc ? actual.id : null,
+                  }));
+                }}
+              >
+                <MenuItem value="">Sin sucursal</MenuItem>
+                {(sucursales.data ?? []).map((x) => (
+                  <MenuItem key={x} value={x}>
+                    {x}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                select
+                fullWidth
+                label="Horario y almuerzo"
+                value={form?.horario_id ?? ""}
+                onChange={(e) => set("horario_id", e.target.value ? Number(e.target.value) : null)}
+                helperText="El SLA de los tickets que atiende no corre durante su almuerzo"
+              >
+                <MenuItem value="">Predeterminado ({horarios.data?.find((x) => x.es_predeterminado)?.nombre ?? "Horario ADUCORP"})</MenuItem>
+                {[...(horarios.data ?? [])]
+                  .filter((x) => !x.es_predeterminado)
+                  .sort((a, b) => Number(b.sucursal === form?.sucursal) - Number(a.sucursal === form?.sucursal) || a.nombre.localeCompare(b.nombre))
+                  .map((x) => (
+                    <MenuItem key={x.id} value={x.id}>
+                      {x.nombre}
+                    </MenuItem>
+                  ))}
+              </TextField>
             </Stack>
             <TextField select label="Jefe directo (aprueba sus solicitudes)" value={form?.supervisor_id ?? ""} onChange={(e) => set("supervisor_id", e.target.value ? Number(e.target.value) : null)}
               helperText="Lo usan las reglas de aprobación «Jefe directo». Puede ser cualquier persona activa (gerente, jefe de área, supervisor).">

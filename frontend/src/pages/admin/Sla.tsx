@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Stack, Table, TableBody,
+  Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Stack, Table, TableBody,
   FormControlLabel, InputAdornment, Radio, RadioGroup, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
@@ -188,67 +188,238 @@ function Politicas() {
   );
 }
 
-function HorarioLaboral() {
+const DIAS_CORTOS = ["", "L", "M", "X", "J", "V", "S", "D"];
+const aMin = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
+
+/** «L-V 08:00-13:00 · 14:00-17:00»: agrupa los días que tienen los mismos tramos. */
+function resumenTramos(tramos: Tramo[]): string {
+  const porDia = new Map<number, string>();
+  [...tramos]
+    .sort((a, b) => a.dia_semana - b.dia_semana || a.hora_inicio.localeCompare(b.hora_inicio))
+    .forEach((t) => porDia.set(t.dia_semana, [porDia.get(t.dia_semana), `${hhmm(t.hora_inicio)}-${hhmm(t.hora_fin)}`].filter(Boolean).join(" · ")));
+  const grupos: { desde: number; hasta: number; txt: string }[] = [];
+  [...porDia.entries()].forEach(([d, txt]) => {
+    const g = grupos[grupos.length - 1];
+    if (g && g.txt === txt && g.hasta === d - 1) g.hasta = d;
+    else grupos.push({ desde: d, hasta: d, txt });
+  });
+  return grupos.map((g) => `${DIAS_CORTOS[g.desde]}${g.hasta > g.desde ? `-${DIAS_CORTOS[g.hasta]}` : ""} ${g.txt}`).join("; ") || "Sin tramos";
+}
+
+type FormHorario = { id?: number; nombre: string; sucursal: string; es_predeterminado: boolean; zona_horaria: string; tramos: Tramo[] };
+type Rapido = { entrada: string; almuerzo_desde: string; almuerzo_hasta: string; salida: string; dias: number[] };
+
+/** Horarios por sucursal y turno de almuerzo: el SLA de cada ticket corre con el horario de quien lo atiende. */
+function HorariosSucursal() {
   const qc = useQueryClient();
   const avisar = useAviso();
-  const q = useQuery({ queryKey: ["admin", "horario"], queryFn: () => get<Horario | null>("/admin/sla/horario") });
-  const [tramos, setTramos] = useState<Tramo[]>([]);
-  useEffect(() => {
-    if (q.data) setTramos(q.data.tramos.map((t) => ({ ...t, hora_inicio: hhmm(t.hora_inicio), hora_fin: hhmm(t.hora_fin) })));
-  }, [q.data]);
+  const q = useQuery({ queryKey: ["admin", "horarios"], queryFn: () => get<Horario[]>("/admin/sla/horarios") });
+  const suc = useQuery({ queryKey: ["admin", "sucursales"], queryFn: () => get<string[]>("/admin/sla/sucursales") });
+  const [f, setF] = useState<FormHorario | null>(null);
+  const [rap, setRap] = useState<Rapido>({ entrada: "08:00", almuerzo_desde: "13:00", almuerzo_hasta: "14:00", salida: "17:00", dias: [1, 2, 3, 4, 5] });
+  const [quitar, setQuitar] = useState<Horario | null>(null);
+  const refrescar = () => {
+    qc.invalidateQueries({ queryKey: ["admin", "horarios"] });
+    qc.invalidateQueries({ queryKey: ["admin", "horario"] });
+  };
   const guardar = useMutation({
-    mutationFn: () => put("/admin/sla/horario", { nombre: q.data?.nombre ?? "Horario ADUCORP", zona_horaria: q.data?.zona_horaria ?? "America/Guayaquil", tramos }),
+    mutationFn: (x: FormHorario) => {
+      const body = { nombre: x.nombre, sucursal: x.sucursal || null, es_predeterminado: x.es_predeterminado, zona_horaria: x.zona_horaria, tramos: x.tramos };
+      return x.id ? put(`/admin/sla/horarios/${x.id}`, body) : post("/admin/sla/horarios", body);
+    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin", "horario"] });
-      avisar("Horario guardado");
+      setF(null);
+      refrescar();
+      avisar("Horario guardado. Aplica desde ahora a los tickets de quienes trabajan con él.");
     },
     onError: (e) => avisar(mensajeError(e), "error"),
   });
-  const totalMin = tramos.reduce((s, t) => {
-    const [a, b] = [t.hora_inicio, t.hora_fin].map((x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5)));
-    return s + Math.max(0, b - a);
-  }, 0);
+  const borrar = useMutation({
+    mutationFn: (id: number) => del(`/admin/sla/horarios/${id}`),
+    onSuccess: () => {
+      setQuitar(null);
+      refrescar();
+      avisar("Horario quitado");
+    },
+    onError: (e) => {
+      setQuitar(null);
+      avisar(mensajeError(e), "error");
+    },
+  });
+  const aplicarRapido = () => {
+    if (!f) return;
+    const { entrada, almuerzo_desde, almuerzo_hasta, salida, dias } = rap;
+    const conAlmuerzo = !!almuerzo_desde && !!almuerzo_hasta;
+    const tramosDia = conAlmuerzo
+      ? [{ hora_inicio: entrada, hora_fin: almuerzo_desde }, { hora_inicio: almuerzo_hasta, hora_fin: salida }]
+      : [{ hora_inicio: entrada, hora_fin: salida }];
+    setF({ ...f, tramos: [...f.tramos.filter((t) => !dias.includes(t.dia_semana)), ...dias.flatMap((d) => tramosDia.map((t) => ({ dia_semana: d, ...t })))] });
+  };
+  const setTramo = (i: number, cambio: Partial<Tramo>) => f && setF({ ...f, tramos: f.tramos.map((x, j) => (j === i ? { ...x, ...cambio } : x)) });
+  const totalMin = (tr: Tramo[]) => tr.reduce((acc, t) => acc + Math.max(0, aMin(hhmm(t.hora_fin)) - aMin(hhmm(t.hora_inicio))), 0);
+  const abrir = (x?: Horario) =>
+    setF(
+      x
+        ? { id: x.id, nombre: x.nombre, sucursal: x.sucursal ?? "", es_predeterminado: !!x.es_predeterminado, zona_horaria: x.zona_horaria,
+            tramos: x.tramos.map((t) => ({ ...t, hora_inicio: hhmm(t.hora_inicio), hora_fin: hhmm(t.hora_fin) })) }
+        : { nombre: "", sucursal: "", es_predeterminado: false, zona_horaria: "America/Guayaquil", tramos: [] },
+    );
   if (q.isLoading) return <Cargando alto={120} />;
+  const errorTramo = f?.tramos.some((t) => !t.hora_inicio || !t.hora_fin || t.hora_fin <= t.hora_inicio);
   return (
     <Paper sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
         <Box>
-          <Typography variant="h6">Horario laboral</Typography>
+          <Typography variant="h6">Horarios por sucursal</Typography>
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {q.data?.zona_horaria ?? "America/Guayaquil"} · {h(totalMin)} h laborables por semana
+            Jornada y almuerzo de cada sucursal o turno. Se asignan a cada persona en Administración › Usuarios.
           </Typography>
         </Box>
-        <Stack direction="row" spacing={1}>
-          <Button size="small" startIcon={<AddIcon />} onClick={() => setTramos([...tramos, { dia_semana: 1, hora_inicio: "08:30", hora_fin: "13:00" }])}>
-            Tramo
-          </Button>
-          <Button variant="contained" size="small" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
-            Guardar
-          </Button>
-        </Stack>
+        <Button size="small" startIcon={<AddIcon />} onClick={() => abrir()}>
+          Horario
+        </Button>
       </Stack>
       <Stack spacing={1}>
-        {tramos
-          .map((t, i) => ({ t, i }))
-          .sort((a, b) => a.t.dia_semana - b.t.dia_semana || a.t.hora_inicio.localeCompare(b.t.hora_inicio))
-          .map(({ t, i }) => (
-            <Stack key={i} direction="row" spacing={1} sx={{ alignItems: "center" }}>
-              <TextField select value={t.dia_semana} onChange={(e) => setTramos(tramos.map((x, j) => (j === i ? { ...x, dia_semana: Number(e.target.value) } : x)))} sx={{ width: 140 }}>
-                {DIAS.slice(1).map((d, k) => (
-                  <MenuItem key={d} value={k + 1}>
-                    {d}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField type="time" value={t.hora_inicio} onChange={(e) => setTramos(tramos.map((x, j) => (j === i ? { ...x, hora_inicio: e.target.value } : x)))} sx={{ width: 150 }} />
-              <Typography>a</Typography>
-              <TextField type="time" value={t.hora_fin} onChange={(e) => setTramos(tramos.map((x, j) => (j === i ? { ...x, hora_fin: e.target.value } : x)))} sx={{ width: 150 }} />
-              <IconButton size="small" onClick={() => setTramos(tramos.filter((_, j) => j !== i))} aria-label="Quitar tramo">
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+        {(q.data ?? []).map((x) => (
+          <Paper key={x.id} variant="outlined" sx={{ p: 1.5 }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <Typography sx={{ fontWeight: 600 }}>{x.nombre}</Typography>
+                  {x.sucursal && <Chip size="small" label={x.sucursal} color="primary" variant="outlined" />}
+                  {x.es_predeterminado && <Chip size="small" label="Predeterminado" color="success" variant="outlined" />}
+                </Stack>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {resumenTramos(x.tramos)} · {h(totalMin(x.tramos))} h/semana
+                </Typography>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  {x.es_predeterminado ? "Para quien no tiene horario asignado" : `${x.usuarios ?? 0} persona(s)`}
+                </Typography>
+              </Box>
+              <Button size="small" onClick={() => abrir(x)}>
+                Editar
+              </Button>
+              {!x.es_predeterminado && (
+                <IconButton size="small" onClick={() => setQuitar(x)} aria-label="Quitar horario">
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              )}
             </Stack>
-          ))}
+          </Paper>
+        ))}
       </Stack>
+      <Alert severity="info" sx={{ mt: 1.5 }}>
+        El SLA de cada ticket corre con el horario de quien lo atiende, así su almuerzo no le cuenta. Mientras el ticket no tiene responsable, usa el
+        del solicitante; quien no tiene horario asignado usa el predeterminado.
+      </Alert>
+
+      <Dialog open={!!f} onClose={() => setF(null)} fullWidth maxWidth="sm">
+        <DialogTitle>{f?.id ? "Editar horario" : "Nuevo horario"}</DialogTitle>
+        {f && (
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField label="Nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Quito turno 1 (almuerzo 12:30-13:30)" required />
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <TextField select fullWidth label="Sucursal" value={f.sucursal} onChange={(e) => setF({ ...f, sucursal: e.target.value })}
+                  helperText="Los feriados de esa sucursal le aplican">
+                  <MenuItem value="">Todas</MenuItem>
+                  {(suc.data ?? []).map((x) => (
+                    <MenuItem key={x} value={x}>
+                      {x}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <FormControlLabel
+                  sx={{ minWidth: 200 }}
+                  control={<Checkbox checked={f.es_predeterminado} disabled={!!q.data?.find((x) => x.id === f.id)?.es_predeterminado}
+                    onChange={(e) => setF({ ...f, es_predeterminado: e.target.checked })} />}
+                  label="Predeterminado"
+                />
+              </Stack>
+              <Paper variant="outlined" sx={{ p: 1.5 }}>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  Llenado rápido
+                </Typography>
+                <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4, 1fr)" } }}>
+                  {([["entrada", "Entrada"], ["almuerzo_desde", "Almuerzo desde"], ["almuerzo_hasta", "Almuerzo hasta"], ["salida", "Salida"]] as const).map(([k, etq]) => (
+                    <TextField key={k} type="time" size="small" label={etq} value={rap[k]} onChange={(e) => setRap({ ...rap, [k]: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                  ))}
+                </Box>
+                <Stack direction="row" spacing={0.5} sx={{ mt: 1, alignItems: "center", flexWrap: "wrap" }}>
+                  {DIAS.slice(1).map((d, k) => (
+                    <Chip key={d} size="small" label={d.slice(0, 3)} color={rap.dias.includes(k + 1) ? "primary" : "default"}
+                      onClick={() => setRap({ ...rap, dias: rap.dias.includes(k + 1) ? rap.dias.filter((x) => x !== k + 1) : [...rap.dias, k + 1] })} />
+                  ))}
+                  <Box sx={{ flex: 1 }} />
+                  <Button size="small" variant="outlined" onClick={aplicarRapido} disabled={!rap.entrada || !rap.salida || !rap.dias.length}>
+                    Aplicar a los días marcados
+                  </Button>
+                </Stack>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  Deje el almuerzo vacío si la jornada es corrida.
+                </Typography>
+              </Paper>
+              <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
+                <Typography variant="subtitle2">
+                  Tramos laborables · {h(totalMin(f.tramos))} h/semana
+                </Typography>
+                <Button size="small" startIcon={<AddIcon />} onClick={() => setF({ ...f, tramos: [...f.tramos, { dia_semana: 1, hora_inicio: "08:30", hora_fin: "13:00" }] })}>
+                  Tramo
+                </Button>
+              </Stack>
+              <Stack spacing={1}>
+                {f.tramos
+                  .map((t, i) => ({ t, i }))
+                  .sort((a, b) => a.t.dia_semana - b.t.dia_semana || a.t.hora_inicio.localeCompare(b.t.hora_inicio))
+                  .map(({ t, i }) => (
+                    <Stack key={i} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                      <TextField select size="small" value={t.dia_semana} onChange={(e) => setTramo(i, { dia_semana: Number(e.target.value) })} sx={{ width: 130 }}>
+                        {DIAS.slice(1).map((d, k) => (
+                          <MenuItem key={d} value={k + 1}>
+                            {d}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField type="time" size="small" value={t.hora_inicio} onChange={(e) => setTramo(i, { hora_inicio: e.target.value })} sx={{ width: 130 }} />
+                      <Typography>a</Typography>
+                      <TextField type="time" size="small" value={t.hora_fin} onChange={(e) => setTramo(i, { hora_fin: e.target.value })} sx={{ width: 130 }}
+                        error={!!t.hora_fin && t.hora_fin <= t.hora_inicio} />
+                      <IconButton size="small" onClick={() => setF({ ...f, tramos: f.tramos.filter((_, j) => j !== i) })} aria-label="Quitar tramo">
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                  ))}
+                {!f.tramos.length && (
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Use el llenado rápido o agregue tramos.
+                  </Typography>
+                )}
+              </Stack>
+            </Stack>
+          </DialogContent>
+        )}
+        <DialogActions>
+          <Button onClick={() => setF(null)}>Cancelar</Button>
+          <Button variant="contained" disabled={!f?.nombre.trim() || !f?.tramos.length || errorTramo || guardar.isPending} onClick={() => f && guardar.mutate(f)}>
+            Guardar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!quitar} onClose={() => setQuitar(null)} maxWidth="xs">
+        <DialogTitle>¿Quitar el horario?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            «{quitar?.nombre}» dejará de estar disponible. Los tickets que ya lo usan conservan su cálculo.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setQuitar(null)}>Cancelar</Button>
+          <Button color="error" variant="contained" disabled={borrar.isPending} onClick={() => quitar && borrar.mutate(quitar.id)}>
+            Quitar
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 }
@@ -257,13 +428,15 @@ function Calendario() {
   const qc = useQueryClient();
   const avisar = useAviso();
   const q = useQuery({ queryKey: ["admin", "calendario"], queryFn: () => get<ExcepcionCalendario[]>("/admin/sla/calendario") });
-  const [f, setF] = useState<{ fecha: string; tipo: "FERIADO" | "HORARIO_ESPECIAL"; hora_inicio: string; hora_fin: string; descripcion: string } | null>(null);
+  const suc = useQuery({ queryKey: ["admin", "sucursales"], queryFn: () => get<string[]>("/admin/sla/sucursales") });
+  const [f, setF] = useState<{ fecha: string; tipo: "FERIADO" | "HORARIO_ESPECIAL"; hora_inicio: string; hora_fin: string; descripcion: string; sucursal: string } | null>(null);
   const crear = useMutation({
     mutationFn: () =>
       post("/admin/sla/calendario", {
         ...f,
         hora_inicio: f?.tipo === "HORARIO_ESPECIAL" ? f.hora_inicio : null,
         hora_fin: f?.tipo === "HORARIO_ESPECIAL" ? f.hora_fin : null,
+        sucursal: f?.sucursal || null,
       }),
     onSuccess: () => {
       setF(null);
@@ -281,7 +454,7 @@ function Calendario() {
     <Paper sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
         <Typography variant="h6">Feriados y jornadas especiales</Typography>
-        <Button size="small" startIcon={<AddIcon />} onClick={() => setF({ fecha: "", tipo: "FERIADO", hora_inicio: "08:30", hora_fin: "13:00", descripcion: "" })}>
+        <Button size="small" startIcon={<AddIcon />} onClick={() => setF({ fecha: "", tipo: "FERIADO", hora_inicio: "08:30", hora_fin: "13:00", descripcion: "", sucursal: "" })}>
           Agregar fecha
         </Button>
       </Stack>
@@ -295,6 +468,7 @@ function Calendario() {
               <TableCell>Fecha</TableCell>
               <TableCell>Tipo</TableCell>
               <TableCell>Horario</TableCell>
+              <TableCell>Sucursal</TableCell>
               <TableCell>Descripción</TableCell>
               <TableCell />
             </TableRow>
@@ -307,6 +481,7 @@ function Calendario() {
                   <Chip size="small" label={x.tipo === "FERIADO" ? "Feriado" : "Jornada especial"} color={x.tipo === "FERIADO" ? "error" : "warning"} variant="outlined" />
                 </TableCell>
                 <TableCell>{x.hora_inicio ? `${hhmm(x.hora_inicio)} – ${hhmm(x.hora_fin ?? "")}` : "—"}</TableCell>
+                <TableCell>{x.sucursal ?? "Todas"}</TableCell>
                 <TableCell>{x.descripcion}</TableCell>
                 <TableCell align="right">
                   <IconButton size="small" onClick={() => borrar.mutate(x.id)} aria-label="Eliminar">
@@ -334,6 +509,15 @@ function Calendario() {
                   <TextField type="time" label="Hasta" value={f.hora_fin} onChange={(e) => setF({ ...f, hora_fin: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
                 </Stack>
               )}
+              <TextField select label="Sucursal" value={f.sucursal} onChange={(e) => setF({ ...f, sucursal: e.target.value })}
+                helperText="Por ejemplo, la fundación de Guayaquil o de Quito solo es feriado en esa ciudad">
+                <MenuItem value="">Todas las sucursales</MenuItem>
+                {(suc.data ?? []).map((x) => (
+                  <MenuItem key={x} value={x}>
+                    {x}
+                  </MenuItem>
+                ))}
+              </TextField>
               <TextField label="Descripción" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} />
             </Stack>
           </DialogContent>
@@ -458,7 +642,7 @@ export default function Sla() {
         </Stack>
         <Stack spacing={2}>
           <AlertasSla />
-          <HorarioLaboral />
+          <HorariosSucursal />
           <Calendario />
         </Stack>
       </Box>

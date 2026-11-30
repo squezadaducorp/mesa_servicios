@@ -104,6 +104,13 @@ def sembrar(session: Session, clave: str = CLAVE_DEMO) -> None:
     horario.tramos = [m.HorarioTramo(dia_semana=d, hora_inicio=i, hora_fin=f) for d in range(1, 6)
                       for i, f in ((time(8, 30), time(13, 0)), (time(14, 0), time(17, 30)))]
     session.add(horario)
+    for nombre, suc, (i1, f1, i2, f2) in (
+            ("Guayaquil (almuerzo 13:00-14:00)", "Guayaquil", (time(8, 0), time(13, 0), time(14, 0), time(17, 0))),
+            ("Quito turno 1 (almuerzo 12:30-13:30)", "Quito", (time(8, 30), time(12, 30), time(13, 30), time(17, 30))),
+            ("Quito turno 2 (almuerzo 13:30-14:30)", "Quito", (time(8, 30), time(13, 30), time(14, 30), time(17, 30)))):
+        j = m.HorarioLaboral(nombre=nombre, sucursal=suc, es_predeterminado=False)
+        j.tramos = [m.HorarioTramo(dia_semana=d, hora_inicio=i, hora_fin=f) for d in range(1, 6) for i, f in ((i1, f1), (i2, f2))]
+        session.add(j)
     session.add(m.CalendarioExcepcion(fecha=date(2026, 11, 2), tipo="FERIADO", descripcion="Día de los Difuntos"))
     for codigo, asunto in (("TICKET_CREADO", "[{numero}] Recibimos su solicitud: {asunto}"), ("TICKET_ASIGNADO", "[{numero}] Ticket asignado"),
                            ("TICKET_ESCALADO", "[{numero}] Ticket escalado"), ("SLA_75", "[{numero}] Próximo a vencer"),

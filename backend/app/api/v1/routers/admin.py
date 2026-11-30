@@ -155,6 +155,34 @@ def guardar_horario(dto: s.HorarioEntrada, ctx: Contexto = Depends(ADMIN_SLA), s
     return AdminService(session).guardar_horario(dto, ctx)
 
 
+@router.get("/sla/horarios", response_model=list[s.HorarioSalida], summary="Horarios por sucursal y turno de almuerzo")
+def horarios(ctx: Contexto = Depends(requiere(Permiso.SLA_MODIFICAR, Permiso.USUARIO_ADMINISTRAR)), session: Session = DbSession):
+    return AdminService(session).horarios()
+
+
+@router.get("/sla/sucursales", response_model=list[str], summary="Sucursales de ADUCORP")
+def sucursales(ctx: Contexto = Depends(requiere(Permiso.SLA_MODIFICAR, Permiso.USUARIO_ADMINISTRAR))):
+    from app.domain.servicios_base import SUCURSALES
+
+    return SUCURSALES
+
+
+@router.post("/sla/horarios", response_model=s.HorarioSalida, status_code=201, summary="Crear horario")
+def crear_jornada(dto: s.HorarioEntrada, ctx: Contexto = Depends(ADMIN_SLA), session: Session = DbSession):
+    return AdminService(session).guardar_jornada(None, dto, ctx)
+
+
+@router.put("/sla/horarios/{horario_id}", response_model=s.HorarioSalida, summary="Editar horario")
+def editar_jornada(horario_id: int, dto: s.HorarioEntrada, ctx: Contexto = Depends(ADMIN_SLA), session: Session = DbSession):
+    return AdminService(session).guardar_jornada(horario_id, dto, ctx)
+
+
+@router.delete("/sla/horarios/{horario_id}", response_model=s.Mensaje, summary="Quitar horario")
+def eliminar_jornada(horario_id: int, ctx: Contexto = Depends(ADMIN_SLA), session: Session = DbSession):
+    AdminService(session).eliminar_jornada(horario_id, ctx)
+    return {"mensaje": "Horario quitado"}
+
+
 @router.get("/sla/calendario", response_model=list[s.ExcepcionCalendarioSalida], summary="Feriados y jornadas especiales")
 def calendario(ctx: Contexto = Depends(ADMIN_SLA), session: Session = DbSession):
     return CatalogoRepository(session).excepciones_calendario()

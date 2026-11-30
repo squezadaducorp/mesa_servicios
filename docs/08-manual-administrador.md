@@ -100,9 +100,12 @@ Una categoría o subcategoría con tickets no se elimina: se marca **Inactiva**,
 
 **Horario laboral.** Tramos por día de la semana (por defecto, lunes a viernes de 08:30 a 13:00 y de 14:00 a 17:30). Solo se cuentan esas horas.
 
+**Horarios por sucursal y turno de almuerzo.** En *SLA y calendario › Horarios por sucursal* se crean jornadas con nombre (por ejemplo «Guayaquil», 08:00-13:00 y 14:00-17:00; «Quito turno 1», 08:30-12:30 y 13:30-17:30; «Quito turno 2», 08:30-13:30 y 14:30-17:30). El *llenado rápido* arma los tramos de lunes a viernes con entrada, almuerzo y salida. En *Usuarios* se elige la **sucursal** y el **horario** de cada persona (Guayaquil tiene un solo horario y se elige solo; en Quito se escoge el turno). El SLA de cada ticket corre con el horario de **quien lo atiende**, así su almuerzo no le cuenta; mientras no tiene responsable usa el del solicitante, y quien no tiene horario usa el *predeterminado*. Al reasignar, el reloj pasa al horario del nuevo responsable. Un horario con personas asignadas no se puede quitar.
+
 **Feriados y jornadas especiales.**
 
 * *Feriado (no laborable):* el día no cuenta para el SLA.
+* *Sucursal:* un feriado puede aplicar a todas las sucursales o solo a una (por ejemplo, la fundación de Guayaquil o de Quito); aplica a los horarios de esa sucursal.
 * *Jornada especial (horario reducido):* el día cuenta solo en el horario indicado, por ejemplo el 24 de diciembre de 08:30 a 13:00.
 
 Cargue al inicio de cada año los feriados nacionales que decrete el Gobierno, incluidos los traslados. La lista inicial es de referencia.
