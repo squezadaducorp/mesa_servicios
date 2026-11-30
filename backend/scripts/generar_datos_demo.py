@@ -40,7 +40,7 @@ CATEGORIAS = {
     "CONSULTAS_FEDEX": dict(peso=0.18, responsables=["denisse.quinga"], sup="supervisor.operativo", subs=[
         "Tracking", "Entregas", "Costos", "Incidencias", "Reclamos", "Desaduanización"]),
     "REGIMENES_ESP": dict(peso=0.10, responsables=["claudia.vasquez"], sup="supervisor.tecnico", subs=[
-        "Admisión Temporal", "Drawback", "Zona Franca", "Depósito Aduanero", "Transformación Bajo Control Aduanero"]),
+        "Admisión temporal con reexportación en el mismo estado", "Drawback", "Zede / zona franca", "Depósito Aduanero", "Transformación Bajo Control Aduanero"]),
     "TRAMITES_ADUANA": dict(peso=0.34, responsables=["jorge.caicedo", "debbie.diaz", "carlos.torres"], sup="supervisor.operativo", subs=[
         "Consultas Clasificación", "Hojas de Cambio", "Corregir Regularización", "Creación Usuarios", "Certificados de Origen",
         "Revisión Etiquetas", "Garantías", "Declaraciones Vehiculares", "Regularización DAEs", "Regímenes Especiales",
@@ -60,7 +60,7 @@ ASUNTOS = {
     "Sanciones Operativas": ["Multa por falta reglamentaria a {cliente}", "Notificación de sanción operativa SENAE"],
     "Pago Indebido": ["Reclamo por pago indebido de tributos", "Devolución de pago en exceso a {cliente}"],
     "Drawback": ["Solicitud de drawback para exportaciones del trimestre", "Devolución condicionada {cliente}"],
-    "Admisión Temporal": ["Admisión temporal de maquinaria para feria", "Prórroga de admisión temporal de {cliente}"],
+    "Admisión temporal con reexportación en el mismo estado": ["Admisión temporal de maquinaria para feria", "Prórroga de admisión temporal de {cliente}"],
     "Creación Usuarios": ["Creación de usuario Ecuapass para nuevo cliente", "Renovación de token de firma electrónica"],
     "Certificados de Origen": ["Certificado de origen para exportación a la UE", "Validación de certificado de origen de {cliente}"],
     "Nacionalización": ["Nacionalización de mercancía en depósito", "Nacionalización parcial de {cliente}"],

@@ -112,9 +112,9 @@ DECLARE @s_CONSULTAS_FEDEX_3 INT = (SELECT id FROM dbo.subcategorias WHERE categ
 DECLARE @s_CONSULTAS_FEDEX_4 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_CONSULTAS_FEDEX AND nombre = N'Reclamos');
 DECLARE @s_CONSULTAS_FEDEX_5 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_CONSULTAS_FEDEX AND nombre = N'Desaduanización');
 DECLARE @k_REGIMENES_ESP INT = (SELECT id FROM dbo.categorias WHERE codigo = 'REGIMENES_ESP');
-DECLARE @s_REGIMENES_ESP_0 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Admisión Temporal');
+DECLARE @s_REGIMENES_ESP_0 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Admisión temporal con reexportación en el mismo estado');
 DECLARE @s_REGIMENES_ESP_1 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Drawback');
-DECLARE @s_REGIMENES_ESP_2 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Zona Franca');
+DECLARE @s_REGIMENES_ESP_2 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Zede / zona franca');
 DECLARE @s_REGIMENES_ESP_3 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Depósito Aduanero');
 DECLARE @s_REGIMENES_ESP_4 INT = (SELECT id FROM dbo.subcategorias WHERE categoria_id = @k_REGIMENES_ESP AND nombre = N'Transformación Bajo Control Aduanero');
 DECLARE @k_TRAMITES_ADUANA INT = (SELECT id FROM dbo.categorias WHERE codigo = 'TRAMITES_ADUANA');
