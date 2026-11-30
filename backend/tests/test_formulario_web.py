@@ -26,7 +26,7 @@ def ficha_madura() -> str:
 def solicitud(**cambios) -> dict:
     datos = {"nombre": "María Pérez", "correo": "maria@importadora.com", "telefono": "0991234567", "empresa": "Importadora del Pacífico",
              "asunto": "Consulta sobre garantía aduanera", "descripcion": "Necesitamos renovar la garantía aduanera del trámite en ECUAPASS.",
-             "token": ficha_madura()}
+             "token": ficha_madura(), "acepta_privacidad": True, "version_privacidad": "1.0"}
     datos.update(cambios)
     return datos
 
@@ -147,3 +147,21 @@ def test_rechaza_adjunto_grande(client, monkeypatch):
 def test_datos_mal_formados(client):
     r = client.post(f"{API}/publico/tickets", data={"datos": "{no es json"})
     assert r.status_code == 422
+
+
+def test_exige_aceptar_aviso_de_privacidad_y_deja_constancia(client):
+    """LOPDP: sin la casilla marcada no se registra nada; con ella queda una nota interna con versión, fecha e IP."""
+    r = enviar(client, solicitud(acepta_privacidad=False, correo="sin.consentimiento@importadora.com"))
+    assert r.status_code == 422 and "Aviso de privacidad" in r.text
+    with SessionLocal() as s:
+        assert not s.scalar(select(m.Ticket).where(m.Ticket.correo == "sin.consentimiento@importadora.com"))
+
+    r = enviar(client, solicitud(correo="con.consentimiento@importadora.com"))
+    assert r.status_code == 201, r.text
+    with SessionLocal() as s:
+        t = s.scalar(select(m.Ticket).where(m.Ticket.numero == r.json()["numero"]))
+        notas = [c for c in s.scalars(select(m.TicketComentario).where(m.TicketComentario.ticket_id == t.id))
+                 if c.es_interno and "Consentimiento de datos personales" in c.texto]
+        assert len(notas) == 1 and "versión 1.0" in notas[0].texto and "con.consentimiento@importadora.com" in notas[0].texto
+        acuse = s.scalar(select(m.ColaCorreo).where(m.ColaCorreo.plantilla == "ACUSE_WEB", m.ColaCorreo.para == "con.consentimiento@importadora.com"))
+        assert "/privacidad" in acuse.cuerpo_html and "dpo@schryver.com" in acuse.cuerpo_html

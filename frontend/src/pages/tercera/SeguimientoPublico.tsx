@@ -20,6 +20,7 @@ import { EstadoChip } from "../../components/Chips";
 import { Cargando } from "../../components/Comunes";
 import { fechaHora } from "../../utils/formato";
 import { marca } from "../../theme";
+import PiePrivacidad from "../../components/PiePrivacidad";
 
 function iniciales(n: string) {
   return n.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
@@ -200,6 +201,7 @@ export default function SeguimientoPublico() {
             </Alert>
           </Grid>
         </Grid>
+        <PiePrivacidad />
       </Box>
     </Box>
   );

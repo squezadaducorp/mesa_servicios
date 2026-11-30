@@ -127,6 +127,8 @@ class FormularioService:
             raise FormularioDeshabilitado("El formulario público no está habilitado")
         if (dto.sitio_web or "").strip() or not ficha_valida(dto.token):
             raise ReglaNegocio("No se pudo validar el formulario. Recargue la página e inténtelo de nuevo.")
+        if not dto.acepta_privacidad:
+            raise ReglaNegocio("Para enviar la solicitud debe aceptar el Aviso de privacidad.")
         correo = str(dto.correo).lower()
         if not limitador_ip.permitir(ip or "?") or not limitador_correo.permitir(correo):
             raise DemasiadasSolicitudes("Recibimos varias solicitudes en poco tiempo. Inténtelo de nuevo en una hora o escríbanos por correo.")
@@ -164,6 +166,12 @@ class FormularioService:
             t.solicitante_cargo = dto.empresa.strip()[:100]
         if aviso:
             self.tickets._agregar_comentario(t, cuenta, aviso, True, "SISTEMA", None, utcnow())
+        # Prueba del consentimiento (LOPDP): queda como nota interna del ticket, que se conserva con él.
+        ahora = utcnow()
+        version = (dto.version_privacidad or "").strip()[:20] or "sin versión"
+        self.tickets._agregar_comentario(
+            t, cuenta, f"Consentimiento de datos personales: {nombre} <{correo}> aceptó el Aviso de privacidad (versión {version}) "
+                       f"el {ahora:%Y-%m-%d %H:%M} UTC desde la IP {ip or 'desconocida'}.", True, "SISTEMA", None, ahora)
         for a in archivos:
             self.tickets.guardar_adjunto(t, cuenta, a.nombre, a.tipo_mime, a.contenido, ctx)
         self.session.flush()

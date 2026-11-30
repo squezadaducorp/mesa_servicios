@@ -229,7 +229,7 @@ def test_aviso_general_afectados_resolucion_y_constancia(client, como):
 def solicitud_publica(client) -> m.Ticket:
     datos = {"nombre": "María Pérez", "correo": "maria@importadora.com", "telefono": "0991234567", "empresa": "Importadora del Pacífico",
              "asunto": "Consulta sobre garantía aduanera", "descripcion": "Necesitamos renovar la garantía aduanera del trámite en ECUAPASS.",
-             "token": fs.emitir_ficha(time.time() - 60)}
+             "token": fs.emitir_ficha(time.time() - 60), "acepta_privacidad": True}
     r = client.post(f"{API}/publico/tickets", data={"datos": json.dumps(datos)})
     assert r.status_code == 201, r.text
     with SessionLocal() as s:

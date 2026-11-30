@@ -62,6 +62,7 @@ def plantilla_base(contenido: str) -> str:
     """Envoltorio HTML corporativo para todos los correos."""
     pie = ("Para agregar información, responda a este correo sin cambiar el asunto." if settings.BUZON_ENABLED
            else "Mensaje automático, no responda a este correo.")
+    privacidad = f"{settings.APP_URL.rstrip('/')}/privacidad"
     return f"""<!doctype html><html><body style="margin:0;background:#f4f6fa;font-family:Segoe UI,Arial,sans-serif;color:#10203C">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:8px;overflow:hidden">
@@ -69,5 +70,7 @@ def plantilla_base(contenido: str) -> str:
 ADUCORP · <span style="color:#70A9CE">Mesa de Servicios</span></td></tr>
 <tr><td style="padding:24px;font-size:14px;line-height:1.5">{contenido}</td></tr>
 <tr><td style="background:#F4F6FA;padding:12px 24px;font-size:11px;color:#5b6b85">
-Asesores Aduaneros y Logísticos Cía. Ltda. · {pie}</td></tr>
+Asesores Aduaneros y Logísticos Cía. Ltda. · {pie}<br>
+Sus datos se tratan conforme a nuestro <a href="{privacidad}" style="color:#1367AC">Aviso de privacidad</a>.
+Para ejercer sus derechos escriba a <a href="mailto:dpo@schryver.com" style="color:#1367AC">dpo@schryver.com</a>.</td></tr>
 </table></td></tr></table></body></html>"""

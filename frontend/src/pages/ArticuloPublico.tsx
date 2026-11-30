@@ -7,6 +7,7 @@ import { Cargando } from "../components/Comunes";
 import { Pasos, type FuenteImagen } from "../components/PasosArticulo";
 import { fecha } from "../utils/formato";
 import { marca } from "../theme";
+import PiePrivacidad from "../components/PiePrivacidad";
 
 interface ArticuloCompartido {
   id: number;
@@ -61,6 +62,7 @@ export default function ArticuloPublico() {
             </>
           )}
         </Paper>
+        <PiePrivacidad />
       </Box>
     </Box>
   );

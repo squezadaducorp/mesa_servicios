@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Box, Button, IconButton, Link, List, ListItem, ListItemIcon, ListItemText, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Link, List, ListItem, ListItemIcon, ListItemText, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
@@ -12,6 +12,8 @@ import { Cargando } from "../components/Comunes";
 import { marca } from "../theme";
 import { fechaHora, tamanoArchivo } from "../utils/formato";
 import type { AvisoPublico } from "../api/tercera";
+import { PRIVACIDAD } from "../utils/privacidad";
+import PiePrivacidad from "../components/PiePrivacidad";
 
 type Formulario = {
   habilitado: boolean;
@@ -40,6 +42,7 @@ export default function SolicitudPublica() {
   const [registrado, setRegistrado] = useState<{ numero: string; mensaje: string } | null>(null);
   const [archivos, setArchivos] = useState<File[]>([]);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
+  const [acepta, setAcepta] = useState(false);
 
   /** Valida en el navegador (el servidor vuelve a validar todo) para avisar antes de enviar. */
   const agregarArchivos = (nuevos: File[]) => {
@@ -67,6 +70,10 @@ export default function SolicitudPublica() {
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.data) return;
+    if (!acepta) {
+      setError("Para enviar la solicitud debe aceptar el Aviso de privacidad.");
+      return;
+    }
     setError(null);
     setEnviando(true);
     try {
@@ -81,6 +88,8 @@ export default function SolicitudPublica() {
           subcategoria_id: subId || null,
           token: form.data.token,
           sitio_web: trampa,
+          acepta_privacidad: acepta,
+          version_privacidad: PRIVACIDAD.version,
         }),
       );
       archivos.forEach((f) => cuerpo.append("archivos", f, f.name));
@@ -95,6 +104,7 @@ export default function SolicitudPublica() {
 
   const nueva = () => {
     setRegistrado(null);
+    setAcepta(false);
     setDatos({ ...VACIO, nombre: datos.nombre, correo: datos.correo, telefono: datos.telefono, empresa: datos.empresa });
     setCategoriaId("");
     setSubId("");
@@ -256,9 +266,23 @@ export default function SolicitudPublica() {
                   </Box>
                 )}
                 {error && <Alert severity="error">{error}</Alert>}
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  Usaremos sus datos solo para atender esta solicitud.
-                </Typography>
+                <FormControlLabel
+                  sx={{ alignItems: "flex-start", mr: 0 }}
+                  control={<Checkbox checked={acepta} onChange={(e) => setAcepta(e.target.checked)} sx={{ pt: 0.25 }} />}
+                  label={
+                    <Typography variant="body2">
+                      He leído el{" "}
+                      <Link component={RouterLink} to="/privacidad" target="_blank">
+                        Aviso de privacidad
+                      </Link>{" "}
+                      y autorizo a ADUCORP a tratar mis datos personales para atender esta solicitud, conforme a la{" "}
+                      <Link href={PRIVACIDAD.politicaUrl} target="_blank" rel="noopener noreferrer">
+                        Política de privacidad de Aducorp
+                      </Link>
+                      .
+                    </Typography>
+                  }
+                />
                 <Button type="submit" variant="contained" size="large" disabled={enviando}>
                   {enviando ? "Enviando…" : "Enviar solicitud"}
                 </Button>
@@ -272,6 +296,7 @@ export default function SolicitudPublica() {
             Ingrese con su cuenta
           </Link>
         </Typography>
+        <PiePrivacidad />
       </Box>
     </Box>
   );
