@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ClipboardEvent, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, List, ListItem, ListItemIcon,
-  ListItemText, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, MenuItem, Paper, Stack,
+  TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import LightbulbIcon from "@mui/icons-material/TipsAndUpdates";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
@@ -15,8 +15,6 @@ import MailOutlineIcon from "@mui/icons-material/EmailOutlined";
 import LockIcon from "@mui/icons-material/Lock";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
-import CloseIcon from "@mui/icons-material/Close";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import type { AvisoGeneral } from "../api/tercera";
 import { api, get, post } from "../api/client";
@@ -24,11 +22,16 @@ import { useCatalogos } from "../api/hooks";
 import type { EquipoOpcion, KbArticulo, KbResumen, PersonaEnNombre, SugerenciaTicket, TicketDetalle } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { mensajeError, useAviso } from "../components/Aviso";
+import { ArchivosPorEnviar, imagenesDe, nombrarCaptura } from "../components/CapturasComentario";
 import { Cargando, Encabezado } from "../components/Comunes";
 import { duracion, tamanoArchivo } from "../utils/formato";
 import { P } from "../utils/permisos";
 import { Pasos } from "./Conocimiento";
 import { IconoEquipo, TIPOS } from "./admin/Inventario";
+
+/** Igual que en los comentarios: hasta 10 archivos, y el envío completo no puede pasar de lo que acepta el servidor web (25 MB). */
+const MAX_ARCHIVOS = 10;
+const MAX_ENVIO_MB = 24;
 
 export default function TicketNuevo() {
   const { usuario, puede } = useAuth();
@@ -47,6 +50,7 @@ export default function TicketNuevo() {
   const [telefono, setTelefono] = useState(usuario?.telefono ?? "");
   const [correo, setCorreo] = useState(usuario?.correo ?? "");
   const [archivos, setArchivos] = useState<File[]>([]);
+  const [arrastrando, setArrastrando] = useState(false);
   const [sug, setSug] = useState<SugerenciaTicket | null>(null);
   const [analizando, setAnalizando] = useState(false);
   const [tocado, setTocado] = useState({ categoria: false, prioridad: false });
@@ -161,12 +165,29 @@ export default function TicketNuevo() {
   const mostrarEquipo = !!categoria?.pide_equipo || !!equipoId;
   const equipo = equipos.data?.find((x) => x.id === equipoId) ?? null;
 
+  const pesoTotal = archivos.reduce((n, f) => n + f.size, 0);
+  const sumarArchivos = (nuevos: File[], pegados = false) => {
+    if (!nuevos.length) return;
+    const todos = [...archivos, ...(pegados ? nuevos.map((f, i) => nombrarCaptura(f, archivos.length + i)) : nuevos)];
+    if (todos.length > MAX_ARCHIVOS) avisar(`Puede adjuntar hasta ${MAX_ARCHIVOS} archivos al crear el ticket`, "warning");
+    setArchivos(todos.slice(0, MAX_ARCHIVOS));
+  };
+  // Ctrl+V en cualquier parte del formulario: si el portapapeles trae una captura (Impr Pant, Win+Shift+S, Recortes),
+  // se agrega como adjunto. Si trae texto (p. ej. celdas copiadas de Excel, que también traen una imagen), se pega el texto.
+  const pegar = (e: ClipboardEvent<HTMLElement>) => {
+    if (e.clipboardData.getData("text/plain")) return;
+    const imgs = imagenesDe(e.clipboardData);
+    if (!imgs.length) return;
+    e.preventDefault();
+    sumarArchivos(imgs, true);
+  };
+
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setEnviando(true);
     try {
-      const t = await post<TicketDetalle>("/tickets", {
+      const datos = {
         asunto,
         descripcion,
         categoria_id: categoriaId,
@@ -182,18 +203,20 @@ export default function TicketNuevo() {
         equipo_id: mostrarEquipo ? equipoId : null,
         kb_vistos: kbVistos,
         aviso_id: aviso && vincularAviso ? aviso.id : null,
-      });
-      for (const f of archivos) {
+      };
+      // Con archivos, el ticket y sus capturas se guardan en una sola llamada: si un archivo no cumple,
+      // no se crea nada y el formulario conserva lo escrito.
+      let t: TicketDetalle;
+      if (archivos.length) {
         const form = new FormData();
-        form.append("archivo", f);
-        try {
-          await api("POST", `/tickets/${t.id}/adjuntos`, { form });
-        } catch (err) {
-          avisar(`No se pudo adjuntar ${f.name}: ${mensajeError(err)}`, "warning");
-        }
+        form.append("datos", JSON.stringify(datos));
+        archivos.forEach((f) => form.append("archivos", f, f.name));
+        t = await api<TicketDetalle>("POST", "/tickets/con-adjuntos", { form });
+      } else {
+        t = await post<TicketDetalle>("/tickets", datos);
       }
       qc.invalidateQueries({ queryKey: ["tickets"] });
-      avisar(`Ticket ${t.numero} creado`);
+      avisar(archivos.length ? `Ticket ${t.numero} creado con ${archivos.length} archivo${archivos.length === 1 ? "" : "s"}` : `Ticket ${t.numero} creado`);
       navigate(`/tickets/${t.id}`, { replace: true });
     } catch (err) {
       setError(mensajeError(err));
@@ -205,7 +228,7 @@ export default function TicketNuevo() {
   return (
     <>
       <Encabezado titulo="Nuevo ticket" subtitulo="Describa su requerimiento; la IA sugiere la categoría y la prioridad mientras escribe." />
-      <Box component="form" onSubmit={enviar} sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "2fr 1fr" }, alignItems: "start" }}>
+      <Box component="form" onSubmit={enviar} onPaste={pegar} sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "2fr 1fr" }, alignItems: "start" }}>
         <Paper sx={{ p: 3 }}>
           <Stack spacing={2}>
             {error && <Alert severity="error">{error}</Alert>}
@@ -391,44 +414,55 @@ export default function TicketNuevo() {
                 </TextField>
               )}
             </Box>
-            <Box>
-              <Button component="label" startIcon={<AttachFileIcon />} variant="outlined">
-                Adjuntar archivos
-                <input
-                  hidden
-                  type="file"
-                  multiple
-                  onChange={(e) => {
-                    setArchivos((a) => [...a, ...Array.from(e.target.files ?? [])]);
-                    e.target.value = "";
-                  }}
-                />
-              </Button>
-              {archivos.length > 0 && (
-                <List dense>
-                  {archivos.map((f, i) => (
-                    <ListItem
-                      key={`${f.name}-${i}`}
-                      secondaryAction={
-                        <Button size="small" onClick={() => setArchivos((a) => a.filter((_, j) => j !== i))} aria-label="Quitar">
-                          <CloseIcon fontSize="small" />
-                        </Button>
-                      }
-                    >
-                      <ListItemIcon sx={{ minWidth: 32 }}>
-                        <InsertDriveFileIcon fontSize="small" />
-                      </ListItemIcon>
-                      <ListItemText primary={f.name} secondary={tamanoArchivo(f.size)} />
-                    </ListItem>
-                  ))}
-                </List>
+            <Box
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                setArrastrando(true);
+              }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false); }}
+              onDrop={(e) => {
+                setArrastrando(false);
+                if (!e.dataTransfer.files.length) return;
+                e.preventDefault();
+                sumarArchivos(Array.from(e.dataTransfer.files));
+              }}
+              sx={{
+                border: "1.5px dashed", borderColor: arrastrando ? "primary.main" : "#C5D0DE", borderRadius: 2, p: 2,
+                bgcolor: arrastrando ? "#EEF5FC" : "#FAFCFE", transition: "background-color .15s, border-color .15s",
+              }}
+            >
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>
+                <Button component="label" startIcon={<AttachFileIcon />} variant="outlined" disabled={archivos.length >= MAX_ARCHIVOS} sx={{ flexShrink: 0 }}>
+                  Adjuntar archivos
+                  <input
+                    hidden
+                    type="file"
+                    multiple
+                    onChange={(e) => {
+                      sumarArchivos(Array.from(e.target.files ?? []));
+                      e.target.value = "";
+                    }}
+                  />
+                </Button>
+                <Typography variant="body2" color="text.secondary">
+                  <b>¿Tomó una captura de pantalla?</b> Péguela aquí con <b>Ctrl+V</b> (también en la descripción) o arrastre los archivos a este recuadro.
+                  {" "}Hasta {MAX_ARCHIVOS} archivos.
+                </Typography>
+              </Stack>
+              <ArchivosPorEnviar archivos={archivos} onQuitar={(i) => setArchivos((xs) => xs.filter((_, j) => j !== i))} />
+              {pesoTotal > MAX_ENVIO_MB * 1024 * 1024 && (
+                <Alert severity="warning" sx={{ mt: 1.5 }}>
+                  Los archivos suman {tamanoArchivo(pesoTotal)}; en un mismo envío caben hasta {MAX_ENVIO_MB} MB. Quite los más pesados y
+                  agréguelos desde el ticket cuando esté creado.
+                </Alert>
               )}
             </Box>
             <Divider />
             <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
               <Button onClick={() => navigate(-1)}>Cancelar</Button>
               <Button type="submit" variant="contained"
-                disabled={enviando || !categoriaId || !subId || restringida || (paraOtro && (!persona || (!gestorMesa && motivo.trim().length < 5)))}>
+                disabled={enviando || pesoTotal > MAX_ENVIO_MB * 1024 * 1024 || !categoriaId || !subId || restringida || (paraOtro && (!persona || (!gestorMesa && motivo.trim().length < 5)))}>
                 {enviando ? "Creando…" : paraOtro && persona ? `Crear en nombre de ${persona.nombre.split(" ")[0]}` : "Crear ticket"}
               </Button>
             </Stack>

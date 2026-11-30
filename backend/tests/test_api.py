@@ -276,6 +276,60 @@ def test_comentario_con_capturas(client, como):
     assert len(client.get(f"{API}/tickets/{t['id']}", headers=sol).json()["comentarios"]) == antes
 
 
+def test_crear_ticket_con_capturas(client, como):
+    """Las capturas pegadas o elegidas en «Nuevo ticket» se guardan junto con el ticket, en una sola operación."""
+    import json
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    sol = como("maria.andrade")
+    cid, sid = ids(client, sol, "CLASIF_ARANCEL", "Presentación DAI")
+    datos = {"asunto": "No imprime la DAI", "descripcion": "Sale un error al imprimir, adjunto la captura.", "categoria_id": cid, "subcategoria_id": sid}
+    url = f"{API}/tickets/con-adjuntos"
+    r = client.post(url, data={"datos": json.dumps(datos)},
+                    files=[("archivos", ("captura-20261130-101500.png", png, "image/png")), ("archivos", ("detalle.pdf", b"%PDF-1.4 x", "application/pdf"))],
+                    headers=sol)
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert [a["nombre_original"] for a in t["adjuntos"]] == ["captura-20261130-101500.png", "detalle.pdf"]
+    d = client.get(f"{API}/tickets/{t['id']}", headers=como("admin")).json()
+    assert [h["accion"] for h in d["historial"]].count("ADJUNTO") == 2
+    with SessionLocal() as s:
+        assert s.scalar(select(m.Auditoria).where(m.Auditoria.accion == "ADJUNTO_SUBIDO", m.Auditoria.entidad_id == str(t["id"]))) is not None
+    # El responsable la ve en cuanto abre el ticket
+    img = t["adjuntos"][0]["id"]
+    assert client.get(f"{API}/tickets/{t['id']}/adjuntos/{img}?vista=true", headers=como("admin")).content == png
+
+    # Sin archivos funciona igual que POST /tickets
+    r = client.post(url, data={"datos": json.dumps(datos)}, headers=sol)
+    assert r.status_code == 201 and r.json()["adjuntos"] == []
+
+    # Un archivo no permitido (o disfrazado) rechaza todo: no se crea el ticket a medias
+    antes = client.get(f"{API}/tickets", headers=como("admin")).json()["total"]
+    for malo in [("virus.exe", b"MZ", "application/octet-stream"), ("foto.png", b"MZ\x90\x00", "image/png")]:
+        r = client.post(url, data={"datos": json.dumps(datos)}, files=[("archivos", ("ok.png", png, "image/png")), ("archivos", malo)], headers=sol)
+        assert r.status_code == 422, r.text
+    r = client.post(url, data={"datos": json.dumps(datos)}, files=[("archivos", (f"c{i}.png", png, "image/png")) for i in range(11)], headers=sol)
+    assert r.status_code == 422 and "hasta 10" in r.json()["detail"]
+    assert client.post(url, data={"datos": "{no es json"}, headers=sol).status_code == 422
+    assert client.post(url, data={"datos": json.dumps({**datos, "asunto": ""})}, headers=sol).status_code == 422
+    assert client.get(f"{API}/tickets", headers=como("admin")).json()["total"] == antes
+    assert client.post(url, data={"datos": json.dumps(datos)}).status_code == 401
+
+    # En nombre de otra persona: quien registra queda en solo lectura, pero sus capturas sí entran con el ticket
+    from datetime import date
+
+    ha = como("admin")
+    maria = client.get(f"{API}/auth/me", headers=sol).json()["id"]
+    areas = {a["nombre"]: a["id"] for a in client.get(f"{API}/catalogos", headers=ha).json()["areas"]}
+    hasta = date(date.today().year + 1, 1, 31).isoformat()
+    client.put(f"{API}/admin/usuarios/{maria}/en-nombre", json={"activa": True, "areas": [areas["Comercial"]], "hasta": hasta}, headers=ha)
+    luis = client.get(f"{API}/tickets/en-nombre/personas", headers=sol).json()[0]["id"]
+    r = client.post(url, data={"datos": json.dumps({**datos, "solicitante_id": luis, "en_nombre_motivo": "Está en puerto sin computadora"})},
+                    files=[("archivos", ("captura.png", png, "image/png"))], headers=sol)
+    assert r.status_code == 201, r.text
+    assert r.json()["solo_lectura_creador"] and [a["nombre_original"] for a in r.json()["adjuntos"]] == ["captura.png"]
+
+
 # --------------------------------------------------------------------- SLA
 def test_worker_escalamiento_automatico(client, como):
     t = crear_ticket(client, como("maria.andrade"))

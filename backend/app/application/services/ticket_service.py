@@ -766,6 +766,25 @@ class TicketService:
         self._exigir(u, t, "adjuntar")
         return self.guardar_adjunto(t, u, nombre, tipo_mime, contenido, ctx)
 
+    def crear_con_adjuntos(self, dto: s.TicketCrear, ctx: Contexto, archivos: list[tuple[str, str, bytes]]) -> m.Ticket:
+        """Crea el ticket con sus capturas o archivos en una sola operación. Valida todos los archivos antes de registrar
+        nada: si uno no cumple (tipo, tamaño o contenido) no se crea el ticket y el formulario conserva lo escrito."""
+        u = ctx.usuario
+        if archivos:
+            if not u.tiene(Permiso.TICKET_ADJUNTAR):
+                raise Prohibido("Su rol no permite adjuntar archivos")
+            if len(archivos) > MAX_ARCHIVOS_COMENTARIO:
+                raise ReglaNegocio(f"Puede adjuntar hasta {MAX_ARCHIVOS_COMENTARIO} archivos al crear el ticket")
+            max_mb, permitidas = self.reglas_adjuntos()
+            for nombre, _, contenido in archivos:
+                self.validar_archivo(nombre, contenido, max_mb, permitidas)
+
+        def guardar(t: m.Ticket) -> None:   # antes de asignar, para que el responsable ya los vea al abrirlo
+            for nombre, tipo_mime, contenido in archivos:
+                self.guardar_adjunto(t, u, nombre, tipo_mime, contenido, ctx)
+
+        return self.crear(dto, ctx, al_crear=guardar if archivos else None)
+
     def reglas_adjuntos(self) -> tuple[int, set[str]]:
         """Tamaño máximo (MB) y extensiones permitidas según la configuración vigente."""
         config = self.catalogo.configuracion()

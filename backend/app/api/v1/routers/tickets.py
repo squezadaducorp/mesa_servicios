@@ -15,7 +15,7 @@ from app.application.services.auditoria_service import AuditoriaService
 from app.application.services.ia_service import IaService
 from app.application.schemas.mejoras2 import PersonaEnNombre
 from app.application.services.respuestas_service import RespuestasService
-from app.application.services.ticket_service import TicketService, a_detalle, a_listado
+from app.application.services.ticket_service import MAX_ARCHIVOS_COMENTARIO, TicketService, a_detalle, a_listado
 from app.core.config import settings
 from app.core.security import utcnow
 from app.domain.enums import AccionAuditoria, Permiso
@@ -104,6 +104,24 @@ def personas_en_nombre(ctx: Contexto = Depends(contexto), session: Session = DbS
 def crear(dto: s.TicketCrear, ctx: Contexto = Depends(requiere(Permiso.TICKET_CREAR)), session: Session = DbSession):
     svc = TicketService(session)
     t = svc.crear(dto, ctx)
+    return _detalle(svc, t.id, ctx)
+
+
+@router.post("/con-adjuntos", response_model=s.TicketDetalle, status_code=201,
+             summary="Crear ticket con capturas de pantalla o archivos (multipart: `datos` = JSON del ticket, `archivos`)")
+async def crear_con_adjuntos(datos: str = Form(..., description="JSON con los campos de TicketCrear"),
+                             archivos: list[UploadFile] = File(default=[], description="Hasta 10 archivos; mismas reglas que los adjuntos del ticket"),
+                             ctx: Contexto = Depends(requiere(Permiso.TICKET_CREAR)), session: Session = DbSession):
+    try:
+        dto = s.TicketCrear.model_validate(json.loads(datos))
+    except ValueError:   # incluye ValidationError
+        raise ReglaNegocio("Revise los datos del ticket: hay campos incompletos o no válidos.") from None
+    archivos = [a for a in archivos if a.filename]
+    # Lectura acotada: nunca más de lo permitido por archivo, ni más archivos de los permitidos (+1 para poder rechazar)
+    limite = settings.ADJUNTOS_MAX_MB * 1024 * 1024 + 1
+    leidos = [(a.filename or "captura.png", a.content_type or "", await a.read(limite)) for a in archivos[:MAX_ARCHIVOS_COMENTARIO + 1]]
+    svc = TicketService(session)
+    t = svc.crear_con_adjuntos(dto, ctx, leidos)
     return _detalle(svc, t.id, ctx)
 
 

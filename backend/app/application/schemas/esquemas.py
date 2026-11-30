@@ -829,6 +829,8 @@ class SolicitudPublica(BaseModel):
     subcategoria_id: int | None = None
     token: str = Field(max_length=200)
     sitio_web: str | None = Field(default=None, description="Campo trampa: debe llegar vacío")
+    acepta_privacidad: bool = Field(default=False, description="Aceptó el Aviso de privacidad (LOPDP); obligatorio")
+    version_privacidad: str | None = Field(default=None, max_length=20, description="Versión del aviso que aceptó")
 
 
 class SolicitudPublicaSalida(BaseModel):
