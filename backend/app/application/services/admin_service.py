@@ -4,7 +4,7 @@ from __future__ import annotations
 import secrets
 import string
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.application.errores import Conflicto, Contexto, NoEncontrado, ReglaNegocio
@@ -13,6 +13,7 @@ from app.application.services.auditoria_service import AuditoriaService
 from app.application.services.sla_service import invalidar_calendario
 from app.core.security import hash_clave, utcnow, validar_politica_clave
 from app.domain.correos import separar, unir
+from app.domain.servicios_base import SUCURSALES
 from app.domain.enums import AccionAuditoria, Rol
 from app.infrastructure.db import models as m
 from app.infrastructure.repositories.repositorios import CatalogoRepository, RefreshTokenRepository, UsuarioRepository
@@ -30,7 +31,7 @@ def usuario_salida(u: m.Usuario) -> dict:
         "id": u.id, "nombre": u.nombre, "correo": u.correo, "usuario_ad": u.usuario_ad, "origen_autenticacion": u.origen_autenticacion,
         "cargo": u.cargo, "telefono": u.telefono, "area_id": u.area_id, "rol_id": u.rol_id, "rol": u.rol.codigo,
         "supervisor_id": u.supervisor_id, "activo": u.activo, "bloqueado": bool(u.bloqueado_hasta and u.bloqueado_hasta > utcnow()),
-        "ultimo_login": u.ultimo_login,
+        "ultimo_login": u.ultimo_login, "sucursal": u.sucursal, "horario_id": u.horario_id,
     }
 
 
@@ -85,7 +86,9 @@ class AdminService:
             else:
                 temporal = clave_temporal()
                 clave_hash = hash_clave(temporal)
+        self._validar_jornada(dto.sucursal, dto.horario_id)
         u = self.usuarios.add(m.Usuario(
+            sucursal=dto.sucursal or None, horario_id=dto.horario_id,
             nombre=dto.nombre, correo=str(dto.correo).lower(), rol_id=rol.id, cargo=dto.cargo, telefono=dto.telefono, area_id=dto.area_id,
             supervisor_id=dto.supervisor_id, origen_autenticacion=dto.origen_autenticacion, usuario_ad=dto.usuario_ad,
             clave_hash=clave_hash, debe_cambiar_clave=dto.origen_autenticacion == "LOCAL", fecha_creacion=utcnow(),
@@ -99,6 +102,10 @@ class AdminService:
         if u is None or u.eliminado:
             raise NoEncontrado("Usuario no encontrado")
         datos = dto.model_dump(exclude_unset=True)
+        if "sucursal" in datos or "horario_id" in datos:
+            if "sucursal" in datos:
+                datos["sucursal"] = datos["sucursal"] or None
+            self._validar_jornada(datos.get("sucursal", u.sucursal), datos.get("horario_id", u.horario_id))
         if "rol_id" in datos and datos["rol_id"] != u.rol_id:
             nuevo = self._rol(datos["rol_id"])
             if u.id == ctx.usuario.id:
@@ -264,6 +271,77 @@ class AdminService:
     def horario(self) -> m.HorarioLaboral | None:
         return self.catalogo.horario_predeterminado()
 
+    # ------------------------------------------------ jornadas por sucursal (24)
+    def _validar_jornada(self, sucursal: str | None, horario_id: int | None) -> None:
+        if sucursal and sucursal not in SUCURSALES:
+            raise ReglaNegocio(f"Sucursal no válida. Opciones: {', '.join(SUCURSALES)}")
+        if horario_id is not None:
+            h = self.session.get(m.HorarioLaboral, horario_id)
+            if h is None or not h.activo:
+                raise ReglaNegocio("Horario no válido")
+
+    def horarios(self) -> list[dict]:
+        hs = list(self.session.scalars(select(m.HorarioLaboral).where(m.HorarioLaboral.activo == True)
+                                       .order_by(m.HorarioLaboral.es_predeterminado.desc(), m.HorarioLaboral.nombre)))
+        cuenta = dict(self.session.execute(select(m.Usuario.horario_id, func.count()).where(
+            m.Usuario.horario_id.is_not(None), m.Usuario.eliminado == False).group_by(m.Usuario.horario_id)).all())
+        return [self._horario_salida(h, cuenta.get(h.id, 0)) for h in hs]
+
+    @staticmethod
+    def _horario_salida(h: m.HorarioLaboral, usuarios: int = 0) -> dict:
+        return {"id": h.id, "nombre": h.nombre, "zona_horaria": h.zona_horaria, "sucursal": h.sucursal,
+                "es_predeterminado": bool(h.es_predeterminado), "activo": bool(h.activo), "usuarios": usuarios,
+                "tramos": [{"dia_semana": t.dia_semana, "hora_inicio": t.hora_inicio, "hora_fin": t.hora_fin}
+                           for t in sorted(h.tramos, key=lambda x: (x.dia_semana, x.hora_inicio))]}
+
+    def guardar_jornada(self, horario_id: int | None, dto: s.HorarioEntrada, ctx: Contexto) -> dict:
+        if not dto.tramos:
+            raise ReglaNegocio("El horario debe tener al menos un tramo laborable")
+        for t in dto.tramos:
+            if t.hora_fin <= t.hora_inicio:
+                raise ReglaNegocio("Cada tramo debe terminar después de empezar")
+        if dto.sucursal and dto.sucursal not in SUCURSALES:
+            raise ReglaNegocio(f"Sucursal no válida. Opciones: {', '.join(SUCURSALES)}")
+        nombre = dto.nombre.strip()
+        repetido = self.session.scalar(select(m.HorarioLaboral).where(m.HorarioLaboral.nombre == nombre, m.HorarioLaboral.activo == True,
+                                                                      m.HorarioLaboral.id != (horario_id or 0)))
+        if repetido:
+            raise Conflicto("Ya existe un horario con ese nombre")
+        if horario_id:
+            h = self.session.get(m.HorarioLaboral, horario_id)
+            if h is None or not h.activo:
+                raise NoEncontrado("Horario no encontrado")
+        else:
+            h = m.HorarioLaboral(activo=True, es_predeterminado=False)
+            self.session.add(h)
+        h.nombre, h.zona_horaria, h.sucursal = nombre, dto.zona_horaria, dto.sucursal or None
+        h.tramos = [m.HorarioTramo(dia_semana=t.dia_semana, hora_inicio=t.hora_inicio, hora_fin=t.hora_fin) for t in dto.tramos]
+        self.session.flush()
+        if dto.es_predeterminado and not h.es_predeterminado:
+            for otro in self.session.scalars(select(m.HorarioLaboral).where(m.HorarioLaboral.es_predeterminado == True)):
+                otro.es_predeterminado = False
+            h.es_predeterminado = True
+        self.session.flush()
+        invalidar_calendario()
+        self.auditoria.registrar(ctx, AccionAuditoria.CAMBIO_SLA, "horario", h.id,
+                                 {"operacion": "editar" if horario_id else "crear", "nombre": h.nombre, "sucursal": h.sucursal,
+                                  "tramos": [t.model_dump(mode="json") for t in dto.tramos]})
+        return self._horario_salida(h)
+
+    def eliminar_jornada(self, horario_id: int, ctx: Contexto) -> None:
+        h = self.session.get(m.HorarioLaboral, horario_id)
+        if h is None or not h.activo:
+            raise NoEncontrado("Horario no encontrado")
+        if h.es_predeterminado:
+            raise ReglaNegocio("No se puede quitar el horario predeterminado; marque otro como predeterminado primero")
+        en_uso = self.session.scalar(select(func.count()).select_from(m.Usuario).where(m.Usuario.horario_id == h.id, m.Usuario.eliminado == False))
+        if en_uso:
+            raise ReglaNegocio(f"{en_uso} persona(s) trabajan con este horario; cámbieles el horario antes de quitarlo")
+        h.activo = False   # los tickets que ya lo usan conservan su cálculo
+        self.session.flush()
+        invalidar_calendario()
+        self.auditoria.registrar(ctx, AccionAuditoria.CAMBIO_SLA, "horario", h.id, {"operacion": "eliminar", "nombre": h.nombre})
+
     def guardar_horario(self, dto: s.HorarioEntrada, ctx: Contexto) -> m.HorarioLaboral:
         if not dto.tramos:
             raise ReglaNegocio("El horario debe tener al menos un tramo laborable")
@@ -284,7 +362,9 @@ class AdminService:
     def guardar_excepcion(self, dto: s.ExcepcionCalendarioEntrada, ctx: Contexto) -> m.CalendarioExcepcion:
         if dto.tipo == "HORARIO_ESPECIAL" and not (dto.hora_inicio and dto.hora_fin and dto.hora_fin > dto.hora_inicio):
             raise ReglaNegocio("Un horario especial requiere hora de inicio y fin válidas")
-        e = m.CalendarioExcepcion(**dto.model_dump())
+        if dto.sucursal and dto.sucursal not in SUCURSALES:
+            raise ReglaNegocio(f"Sucursal no válida. Opciones: {', '.join(SUCURSALES)}")
+        e = m.CalendarioExcepcion(**{**dto.model_dump(), "sucursal": dto.sucursal or None})
         if e.tipo == "FERIADO":
             e.hora_inicio = e.hora_fin = None
         self.session.add(e)

@@ -99,6 +99,8 @@ class Usuario(Base):
     dosf_exigido_desde: Mapped[datetime | None] = mapped_column(DateTime)
     equipo_ti: Mapped[bool] = mapped_column(Boolean, default=False)   # sin uso: la base de conocimiento es de todo el personal (35)
     aviso_inactividad: Mapped[datetime | None] = mapped_column(DateTime)   # aviso de baja por inactividad ya enviado (38)
+    sucursal: Mapped[str | None] = mapped_column(Unicode(50))   # Guayaquil | Quito | Tababela (24)
+    horario_id: Mapped[int | None] = mapped_column(ForeignKey("horarios_laborales.id"))   # su jornada y turno de almuerzo; NULL = predeterminado
 
     rol: Mapped[Rol] = relationship(lazy="joined")
     area: Mapped[Area | None] = relationship(lazy="joined")
@@ -256,6 +258,7 @@ class HorarioLaboral(Base):
     zona_horaria: Mapped[str] = mapped_column(String(50), default="America/Guayaquil")
     es_predeterminado: Mapped[bool] = mapped_column(Boolean, default=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    sucursal: Mapped[str | None] = mapped_column(Unicode(50))   # Guayaquil, Quito… (24); los feriados de la sucursal le aplican
     tramos: Mapped[list[HorarioTramo]] = relationship(lazy="selectin", cascade="all, delete-orphan")
 
 
@@ -272,6 +275,7 @@ class CalendarioExcepcion(Base):
     __tablename__ = "calendario_excepciones"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     horario_id: Mapped[int | None] = mapped_column(ForeignKey("horarios_laborales.id"))
+    sucursal: Mapped[str | None] = mapped_column(Unicode(50))   # NULL = todas las sucursales (24)
     fecha: Mapped[date] = mapped_column(Date)
     tipo: Mapped[str] = mapped_column(String(20))
     hora_inicio: Mapped[time | None] = mapped_column(Time)
@@ -328,6 +332,7 @@ class Ticket(Base):
     sla_minutos_pausa: Mapped[int] = mapped_column(Integer, default=0)
     sla_minutos_extension: Mapped[int] = mapped_column(Integer, default=0)
     sla_pausa_desde: Mapped[datetime | None] = mapped_column(DateTime)
+    horario_id: Mapped[int | None] = mapped_column(ForeignKey("horarios_laborales.id"))   # jornada con la que corre el SLA (la de quien lo atiende) (24)
     sla_minutos_consumidos: Mapped[int] = mapped_column(Integer, default=0)
     sla_consumido_pct: Mapped[Decimal] = mapped_column(Numeric(7, 2), default=0)
     sla_respuesta_cumplido: Mapped[bool | None] = mapped_column(Boolean)

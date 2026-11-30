@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 # Estados en los que corre el reloj y tiene sentido avisar «vence en …»
 ESTADOS_ACTIVOS_SLA = {Estado.NUEVO, Estado.ASIGNADO, Estado.EN_PROCESO, Estado.ESCALADO}
 
-_CACHE: dict[str, tuple[float, CalendarioLaboral]] = {}
+_CACHE: dict[tuple[str, int | None], tuple[float, CalendarioLaboral]] = {}
 _TTL_SEG = 60
 
 
@@ -28,21 +28,31 @@ def invalidar_calendario() -> None:
     _CACHE.clear()
 
 
-def cargar_calendario(session: Session) -> CalendarioLaboral:
-    clave = str(session.bind.url)
+def cargar_calendario(session: Session, horario_id: int | None = None) -> CalendarioLaboral:
+    """Calendario de una jornada (horario_id) o el predeterminado.
+
+    Cada sucursal o turno tiene su jornada (p. ej. Guayaquil 08:00-17:00 con almuerzo 13:00-14:00). Los feriados
+    sin sucursal aplican a todas; los de una sucursal solo a sus jornadas (24).
+    """
+    clave = (str(session.bind.url), horario_id)
     hit = _CACHE.get(clave)
     if hit and _time.monotonic() - hit[0] < _TTL_SEG:
         return hit[1]
     repo = CatalogoRepository(session)
-    horario = repo.horario_predeterminado()
+    horario = session.get(m.HorarioLaboral, horario_id) if horario_id else None
+    if horario is None or not horario.tramos:
+        horario = repo.horario_predeterminado()
     if horario is None or not horario.tramos:
         cal = CalendarioLaboral.por_defecto()
     else:
         cal = CalendarioLaboral(zona_horaria=horario.zona_horaria)
         for tr in horario.tramos:
             cal.tramos_semana.setdefault(tr.dia_semana - 1, []).append((tr.hora_inicio, tr.hora_fin))
+    sucursal = (horario.sucursal or "").strip().lower() if horario else ""
     for exc in repo.excepciones_calendario():
         if horario and exc.horario_id not in (None, horario.id):
+            continue
+        if exc.sucursal and exc.sucursal.strip().lower() != sucursal:
             continue
         if exc.tipo == "FERIADO":
             cal.feriados.add(exc.fecha)
@@ -52,11 +62,29 @@ def cargar_calendario(session: Session) -> CalendarioLaboral:
     return cal
 
 
+def horario_de_usuario(u: m.Usuario | None) -> int | None:
+    return u.horario_id if u is not None else None
+
+
 class SlaService:
     def __init__(self, session: Session):
         self.session = session
-        self.cal = cargar_calendario(session)
+        self.cal = cargar_calendario(session)   # jornada predeterminada
         self.tickets = TicketRepository(session)
+
+    def cal_de(self, t: m.Ticket) -> CalendarioLaboral:
+        """Jornada con la que corre el SLA del ticket: la de quien lo atiende (o del solicitante si aún no tiene responsable)."""
+        return cargar_calendario(self.session, t.horario_id) if getattr(t, "horario_id", None) else self.cal
+
+    def ajustar_horario(self, t: m.Ticket, persona: m.Usuario | None, ahora: datetime | None = None) -> None:
+        """Al asignar, el reloj pasa a la jornada del nuevo responsable (su turno de almuerzo no cuenta)."""
+        nuevo = horario_de_usuario(persona)
+        if persona is None or nuevo == t.horario_id:
+            return
+        t.horario_id = nuevo
+        if t.fecha_resolucion is not None:
+            return
+        self.recalcular(t, ahora or utcnow())
 
     # -------------------------------------------------------------- políticas
     def minutos_sla(self, categoria_id: int, prioridad: m.Prioridad) -> tuple[int, int]:
@@ -81,16 +109,20 @@ class SlaService:
     def recalcular(self, t: m.Ticket, ahora: datetime | None = None) -> None:
         """Actualiza consumo, porcentaje y vencimientos del ticket."""
         ahora = ahora or utcnow()
-        r = calcular_sla(self._datos(t), ahora, self.cal)
+        r = calcular_sla(self._datos(t), ahora, self.cal_de(t))
         t.sla_minutos_consumidos = r.minutos_consumidos
         t.sla_consumido_pct = Decimal(str(min(r.porcentaje, 99999)))
         t.sla_resolucion_vence = r.resolucion_vence
         if t.fecha_primera_respuesta is None:   # una vez respondido, el vencimiento de respuesta queda fijo
             t.sla_respuesta_vence = r.respuesta_vence
 
-    def inicializar(self, t: m.Ticket) -> None:
-        t.sla_respuesta_vence = self.cal.sumar_minutos(t.fecha_creacion, t.sla_respuesta_min)
-        t.sla_resolucion_vence = self.cal.sumar_minutos(t.fecha_creacion, t.sla_resolucion_min)
+    def inicializar(self, t: m.Ticket, persona: m.Usuario | None = None) -> None:
+        """persona: quien lo atenderá o, si aún no hay responsable, el solicitante; define la jornada del reloj."""
+        if persona is not None and getattr(t, "horario_id", None) is None:
+            t.horario_id = horario_de_usuario(persona)
+        cal = self.cal_de(t)
+        t.sla_respuesta_vence = cal.sumar_minutos(t.fecha_creacion, t.sla_respuesta_min)
+        t.sla_resolucion_vence = cal.sumar_minutos(t.fecha_creacion, t.sla_resolucion_min)
         self.recalcular(t, t.fecha_creacion)
 
     # ------------------------------------------------------------------ pausa
@@ -107,7 +139,7 @@ class SlaService:
     def reanudar(self, t: m.Ticket, ahora: datetime) -> None:
         if t.sla_pausa_desde is None:
             return
-        minutos = self.cal.minutos_laborables(t.sla_pausa_desde, ahora)
+        minutos = self.cal_de(t).minutos_laborables(t.sla_pausa_desde, ahora)
         t.sla_minutos_pausa = (t.sla_minutos_pausa or 0) + minutos
         pausa = self.tickets.pausa_abierta(t.id)
         if pausa:
@@ -122,7 +154,7 @@ class SlaService:
         self.recalcular(t, ahora)
         t.fecha_primera_respuesta = ahora
         pausa_previa = t.sla_minutos_pausa or 0
-        t.minutos_respuesta = max(self.cal.minutos_laborables(t.fecha_creacion, ahora) - pausa_previa, 0)
+        t.minutos_respuesta = max(self.cal_de(t).minutos_laborables(t.fecha_creacion, ahora) - pausa_previa, 0)
         t.sla_respuesta_cumplido = ahora <= t.sla_respuesta_vence
         if not t.sla_respuesta_cumplido and not self.tickets.existe_incumplimiento(t.id, "RESPUESTA"):
             self._registrar_incumplimiento(t, "RESPUESTA", t.sla_respuesta_vence, ahora)
@@ -150,13 +182,14 @@ class SlaService:
         )
 
     # ------------------------------------------------------ tiempo restante
-    def minutos_restantes(self, vence: datetime | None, ahora: datetime) -> int:
-        """Minutos laborables que faltan para `vence` (negativo si ya venció)."""
+    def minutos_restantes(self, vence: datetime | None, ahora: datetime, t: m.Ticket | None = None) -> int:
+        """Minutos laborables que faltan para `vence` (negativo si ya venció), en la jornada del ticket."""
         if vence is None:
             return 0
+        cal = self.cal_de(t) if t is not None else self.cal
         if vence > ahora:
-            return self.cal.minutos_laborables(ahora, vence)
-        return -max(self.cal.minutos_laborables(vence, ahora), 1)
+            return cal.minutos_laborables(ahora, vence)
+        return -max(cal.minutos_laborables(vence, ahora), 1)
 
     def proximo_vencimiento(self, t: m.Ticket, ahora: datetime) -> tuple[str, datetime, int] | None:
         """(tipo, fecha, minutos que faltan) del próximo plazo del ticket abierto; None si está en pausa o terminado."""
@@ -164,8 +197,8 @@ class SlaService:
             return None
         if t.fecha_primera_respuesta is None and t.sla_respuesta_vence and t.sla_respuesta_vence > ahora \
                 and t.sla_respuesta_vence < t.sla_resolucion_vence:
-            return "RESPUESTA", t.sla_respuesta_vence, self.minutos_restantes(t.sla_respuesta_vence, ahora)
-        return "RESOLUCION", t.sla_resolucion_vence, self.minutos_restantes(t.sla_resolucion_vence, ahora)
+            return "RESPUESTA", t.sla_respuesta_vence, self.minutos_restantes(t.sla_respuesta_vence, ahora, t)
+        return "RESOLUCION", t.sla_resolucion_vence, self.minutos_restantes(t.sla_resolucion_vence, ahora, t)
 
     # ------------------------------------------------------- motor periódico
     def evaluar_tickets_abiertos(self, ahora: datetime | None = None) -> dict[str, int]:
@@ -200,7 +233,7 @@ class SlaService:
             # Aviso previo de primera respuesta (una vez por ticket)
             if (avisos.respuesta_min and t.fecha_primera_respuesta is None and not t.sla_aviso_respuesta
                     and t.sla_respuesta_vence and t.sla_respuesta_vence > ahora):
-                falta = self.minutos_restantes(t.sla_respuesta_vence, ahora)
+                falta = self.minutos_restantes(t.sla_respuesta_vence, ahora, t)
                 if falta <= avisos.respuesta_min:
                     t.sla_aviso_respuesta = True
                     stats["aviso_respuesta"] += 1
@@ -211,7 +244,7 @@ class SlaService:
 
             pct = float(t.sla_consumido_pct)
             if avisos.por_tiempo:
-                restante = self.minutos_restantes(t.sla_resolucion_vence, ahora)
+                restante = self.minutos_restantes(t.sla_resolucion_vence, ahora, t)
                 alcanzados = umbrales_por_tiempo(pct, restante, t.sla_nivel_alerta or 0, umbrales, avisos)
             else:
                 restante = None

@@ -398,6 +398,8 @@ export interface UsuarioAdmin {
   activo: boolean;
   bloqueado: boolean;
   ultimo_login: string | null;
+  sucursal?: string | null;
+  horario_id?: number | null;
 }
 
 export interface Rol {
@@ -425,6 +427,10 @@ export interface Horario {
   nombre: string;
   zona_horaria: string;
   tramos: Tramo[];
+  sucursal?: string | null;
+  es_predeterminado?: boolean;
+  activo?: boolean;
+  usuarios?: number;
 }
 
 export interface ExcepcionCalendario {
@@ -434,6 +440,7 @@ export interface ExcepcionCalendario {
   hora_inicio: string | null;
   hora_fin: string | null;
   descripcion: string;
+  sucursal?: string | null;
 }
 
 export interface PoliticaSla {
