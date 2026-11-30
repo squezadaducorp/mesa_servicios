@@ -9,6 +9,7 @@ import { mensajeError } from "../components/Aviso";
 import { NOMBRES_NOTA } from "../components/Chips";
 import { Cargando } from "../components/Comunes";
 import { marca } from "../theme";
+import PiePrivacidad from "../components/PiePrivacidad";
 
 
 /** Enlace del correo de la encuesta: /encuesta?t=<token>&nota=N. Registra la nota sin iniciar sesión y permite comentar. */
@@ -124,6 +125,7 @@ export default function EncuestaPublica() {
             </Stack>
           )}
         </Paper>
+        <PiePrivacidad />
       </Box>
     </Box>
   );

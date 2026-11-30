@@ -12,6 +12,7 @@ import ShieldIcon from "@mui/icons-material/Shield";
 import { get, urlApi } from "../api/client";
 import { mensajeError } from "../components/Aviso";
 import { marca } from "../theme";
+import PiePrivacidad from "../components/PiePrivacidad";
 
 export default function Login() {
   const { login, usuario, motivoCierre, aplicarToken } = useAuth();
@@ -180,6 +181,7 @@ export default function Login() {
           </>
           )}
         </Paper>
+        <PiePrivacidad />
       </Box>
     </Box>
   );
