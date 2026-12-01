@@ -140,8 +140,17 @@ async function errorDesde(r: Response): Promise<ApiError> {
     /* respuesta sin JSON */
   }
   if (r.status === 429) detalle = "Demasiadas solicitudes. Espere un momento.";
+  else if (r.status === 413) detalle = "Los archivos superan el tamaño permitido por envío. Quite los más pesados o envíelos en partes.";
+  else if ((r.status === 502 || r.status === 503 || r.status === 504) && detalle === `Error ${r.status}`)
+    detalle = "La Mesa de Servicios no respondió a tiempo. Espere un momento e intente de nuevo; lo que escribió se conserva.";
   return new ApiError(r.status, detalle, errores);
 }
+
+export const MENSAJE_SIN_CONEXION =
+  "No se pudo conectar con la Mesa de Servicios. Revise su conexión a internet e intente de nuevo; lo que escribió se conserva.";
+const MENSAJE_SIN_CONEXION_ARCHIVOS =
+  "No se pudo enviar la información con sus archivos. Revise su conexión a internet e intente de nuevo; lo que escribió se conserva. " +
+  "Si el problema sigue, quite los archivos adjuntos y vuelva a adjuntarlos (ciérrelos antes si están abiertos en Excel, Word u Outlook).";
 
 async function ejecutar(method: string, path: string, init: { body?: unknown; form?: FormData; query?: Query }, reintento = true): Promise<Response> {
   const headers: Record<string, string> = {};
@@ -152,7 +161,14 @@ async function ejecutar(method: string, path: string, init: { body?: unknown; fo
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(init.body);
   }
-  const r = await fetch(`${BASE}${path}${construirQuery(init.query)}`, { method, headers, body });
+  let r: Response;
+  try {
+    r = await fetch(`${BASE}${path}${construirQuery(init.query)}`, { method, headers, body });
+  } catch {
+    // El navegador no llegó a enviar la solicitud o no recibió respuesta (sin internet, servidor reiniciándose,
+    // o un archivo adjunto que ya no se puede leer). Se muestra en español en lugar de «Failed to fetch».
+    throw new ApiError(0, init.form ? MENSAJE_SIN_CONEXION_ARCHIVOS : MENSAJE_SIN_CONEXION);
+  }
   if (r.status === 401 && reintento && !path.startsWith("/auth/login") && !path.startsWith("/auth/2fa/")) {
     const t = await renovar();
     if (t) return ejecutar(method, path, init, false);

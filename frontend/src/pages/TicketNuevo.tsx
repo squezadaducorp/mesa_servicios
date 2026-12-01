@@ -22,7 +22,7 @@ import { useCatalogos } from "../api/hooks";
 import type { EquipoOpcion, KbArticulo, KbResumen, PersonaEnNombre, SugerenciaTicket, TicketDetalle } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { mensajeError, useAviso } from "../components/Aviso";
-import { ArchivosPorEnviar, imagenesDe, nombrarCaptura } from "../components/CapturasComentario";
+import { ArchivosPorEnviar, avisoNoLeidos, copiarEnMemoria, imagenesDe, nombrarCaptura } from "../components/CapturasComentario";
 import { Cargando, Encabezado } from "../components/Comunes";
 import { duracion, tamanoArchivo } from "../utils/formato";
 import { P } from "../utils/permisos";
@@ -166,11 +166,16 @@ export default function TicketNuevo() {
   const equipo = equipos.data?.find((x) => x.id === equipoId) ?? null;
 
   const pesoTotal = archivos.reduce((n, f) => n + f.size, 0);
-  const sumarArchivos = (nuevos: File[], pegados = false) => {
+  const sumarArchivos = async (nuevos: File[], pegados = false) => {
     if (!nuevos.length) return;
-    const todos = [...archivos, ...(pegados ? nuevos.map((f, i) => nombrarCaptura(f, archivos.length + i)) : nuevos)];
-    if (todos.length > MAX_ARCHIVOS) avisar(`Puede adjuntar hasta ${MAX_ARCHIVOS} archivos al crear el ticket`, "warning");
-    setArchivos(todos.slice(0, MAX_ARCHIVOS));
+    const { copias, fallidos } = await copiarEnMemoria(nuevos);
+    if (fallidos.length) avisar(avisoNoLeidos(fallidos), "error");
+    if (!copias.length) return;
+    setArchivos((xs) => {
+      const todos = [...xs, ...(pegados ? copias.map((f, i) => nombrarCaptura(f, xs.length + i)) : copias)];
+      if (todos.length > MAX_ARCHIVOS) avisar(`Puede adjuntar hasta ${MAX_ARCHIVOS} archivos al crear el ticket`, "warning");
+      return todos.slice(0, MAX_ARCHIVOS);
+    });
   };
   // Ctrl+V en cualquier parte del formulario: si el portapapeles trae una captura (Impr Pant, Win+Shift+S, Recortes),
   // se agrega como adjunto. Si trae texto (p. ej. celdas copiadas de Excel, que también traen una imagen), se pega el texto.
