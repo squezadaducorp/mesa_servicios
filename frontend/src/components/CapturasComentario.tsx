@@ -18,6 +18,30 @@ export function nombrarCaptura(f: File, n: number): File {
   return new File([f], nombre, { type: f.type || "image/png" });
 }
 
+/**
+ * Copia en memoria los archivos elegidos, en el momento de adjuntarlos.
+ * El navegador guarda solo una referencia al archivo del disco: si después se modifica, se mueve o era un archivo
+ * temporal (adjunto arrastrado desde Outlook, archivo de OneDrive o abierto en Excel/Word), al enviar el navegador
+ * cancela toda la solicitud con «Failed to fetch». Con la copia, lo que se ve en la lista es exactamente lo que se envía.
+ */
+export async function copiarEnMemoria(archivos: File[]): Promise<{ copias: File[]; fallidos: string[] }> {
+  const copias: File[] = [];
+  const fallidos: string[] = [];
+  for (const f of archivos) {
+    try {
+      const datos = await f.arrayBuffer();
+      copias.push(new File([datos], f.name, { type: f.type, lastModified: f.lastModified }));
+    } catch {
+      fallidos.push(f.name || "archivo");
+    }
+  }
+  return { copias, fallidos };
+}
+
+export const avisoNoLeidos = (fallidos: string[]) =>
+  `No se pudo leer ${fallidos.length === 1 ? "el archivo" : "los archivos"} ${fallidos.join(", ")}. ` +
+  "Ciérrelo si está abierto en otro programa (o guárdelo primero en una carpeta del equipo, si viene de Outlook u OneDrive) y vuelva a adjuntarlo.";
+
 /** Imágenes que vienen en un evento de pegado o arrastre. */
 export function imagenesDe(dt: DataTransfer | null): File[] {
   return Array.from(dt?.files ?? []).filter((f) => f.type.startsWith("image/"));

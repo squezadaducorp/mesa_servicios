@@ -45,7 +45,7 @@ import { ChipClasificacion } from "../components/ClasificacionTicket";
 import {
   BannerProveedor, BannerSeguir, CasosProveedorTicket, ChipComentarioVisualizador, ChipVisualizadores, DialogoEscalarProveedor, PanelVisualizadores,
 } from "./ronda4c/TicketRonda4c";
-import { AdjuntosDeComentario, ArchivosPorEnviar, imagenesDe, nombrarCaptura } from "../components/CapturasComentario";
+import { AdjuntosDeComentario, ArchivosPorEnviar, avisoNoLeidos, copiarEnMemoria, imagenesDe, nombrarCaptura } from "../components/CapturasComentario";
 
 /** Encuesta de satisfacción: el solicitante califica (y así cierra) un ticket resuelto; luego se muestra la nota. */
 function TarjetaEncuesta({ t, onListo }: { t: Ticket; onListo: (nuevo: Ticket) => void }) {
@@ -161,8 +161,11 @@ export default function TicketDetalle() {
   const [interno, setInterno] = useState(false);
   // Capturas de pantalla (Ctrl+V, arrastrar o elegir) y archivos que van con el comentario
   const [archivos, setArchivos] = useState<File[]>([]);
-  const sumarArchivos = (nuevos: File[], pegados = false) =>
-    setArchivos((xs) => [...xs, ...(pegados ? nuevos.map((f, i) => nombrarCaptura(f, xs.length + i)) : nuevos)].slice(0, 10));
+  const sumarArchivos = async (nuevos: File[], pegados = false) => {
+    const { copias, fallidos } = await copiarEnMemoria(nuevos);
+    if (fallidos.length) avisar(avisoNoLeidos(fallidos), "error");
+    setArchivos((xs) => [...xs, ...(pegados ? copias.map((f, i) => nombrarCaptura(f, xs.length + i)) : copias)].slice(0, 10));
+  };
   // null = usar las personas en copia del ticket; una lista = editada solo para este envío
   const [copiaA, setCopiaA] = useState<string[] | null>(null);
   const [editandoCopias, setEditandoCopias] = useState<string[] | null>(null);
