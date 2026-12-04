@@ -61,6 +61,12 @@ class TareaMarcar(BaseModel):
     lista: bool
 
 
+class SubtareaNueva(BaseModel):
+    """Subtarea agregada a mano en un ticket (p. ej. una por licencia de un mismo requerimiento)."""
+    titulo: str = Field(min_length=3, max_length=200)
+    responsable_id: int | None = None
+
+
 # ============================================================ 27 cambios
 TipoSolicitud = Literal["ERROR", "MEJORA", "NUEVA", "CATALOGO", "ACCESO", "OTRO"]
 Nivel = Literal["BAJO", "MEDIO", "ALTO"]

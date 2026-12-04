@@ -111,6 +111,8 @@ class TicketService:
             a.append("cambiar_estado")
         if gestor and u.tiene(Permiso.TICKET_ESCALAR) and abierto and estado != Estado.ESCALADO:
             a.append("escalar")
+        if gestor and abierto and estado != Estado.POR_APROBAR:
+            a.append("subtareas")   # agregar o quitar subtareas (una por licencia, trámite, etc.)
         if (gestor and u.tiene(Permiso.TICKET_CERRAR) and estado != Estado.CERRADO) or (propio and estado == Estado.RESUELTO):
             a.append("cerrar")
         if u.tiene(Permiso.TICKET_REABRIR) and estado in (Estado.RESUELTO, Estado.CERRADO) and (gestor or propio):
@@ -378,6 +380,26 @@ class TicketService:
         t.fecha_actualizacion = ahora
 
     # ================================================================= editar
+    def _campo_legible(self, campo: str):
+        """Nombre y valores legibles para el Historial (no «subcategoria_id: 41 → 33»)."""
+        def nombre(obtener):
+            def f(v):
+                if v is None:
+                    return None
+                x = obtener(int(v))
+                return getattr(x, "nombre", None) or getattr(x, "razon_social", None) or v if x else v
+            return f
+        cat = self.catalogo
+        mapa = {
+            "categoria_id": ("Categoría", nombre(cat.categoria)),
+            "subcategoria_id": ("Subcategoría", nombre(cat.subcategoria)),
+            "prioridad_id": ("Prioridad", nombre(cat.prioridad)),
+            "cliente_id": ("Cliente", nombre(lambda i: self.session.get(m.Cliente, i))),
+            "asunto": ("Asunto", lambda v: v), "descripcion": ("Descripción", lambda v: v),
+            "correo": ("Correo", lambda v: v), "telefono": ("Teléfono", lambda v: v), "sla": ("SLA", lambda v: v),
+        }
+        return mapa.get(campo, (campo, lambda v: v))
+
     def editar(self, ticket_id: int, dto: s.TicketEditar, ctx: Contexto) -> m.Ticket:
         u = ctx.usuario
         t = self.obtener(ticket_id, u)
@@ -412,7 +434,8 @@ class TicketService:
                 t.sla_nivel_alerta = 0
                 self.sla.recalcular(t, ahora)
         for campo, (antes, despues) in cambios.items():
-            self._hist(t, u, "EDICION", campo, antes, despues, ahora=ahora)
+            etiqueta, a_texto = self._campo_legible(campo)
+            self._hist(t, u, "EDICION", etiqueta, a_texto(antes), a_texto(despues), ahora=ahora)
         t.fecha_actualizacion = ahora
         self.auditoria.registrar(ctx, AccionAuditoria.TICKET_MODIFICADO, "ticket", t.id,
                                  {"numero": t.numero, "campos": {k: [str(a), str(b)] for k, (a, b) in cambios.items()}})
@@ -1100,6 +1123,7 @@ def _extras_tercera_ronda(svc: TicketService, t: m.Ticket, u: m.Usuario, lectura
     from app.application.services.seguimiento_service import SeguimientoService
     from app.application.services.catalogo_servicio_service import CatalogoServicioService
     from app.application.services.vinculo_service import VinculoService
+    from app.application.services.recordatorio_service import RecordatorioService
 
     aprob = AprobacionService(svc.session)
     filas = aprob.de_ticket(t.id)
@@ -1114,6 +1138,7 @@ def _extras_tercera_ronda(svc: TicketService, t: m.Ticket, u: m.Usuario, lectura
         "avisos": AvisoService(svc.session).de_ticket(t.id),
         "seguimiento_url": SeguimientoService(svc.session).url(t) if lectura else None,
         "servicio": CatalogoServicioService(svc.session).de_ticket(t, u, svc.es_gestor(u, t)),
+        "recordatorios": RecordatorioService(svc.session).estado(t),
     }
 
 

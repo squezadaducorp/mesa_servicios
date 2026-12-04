@@ -8,6 +8,9 @@ import { AuthProvider } from "./auth/AuthContext";
 import { AvisoProvider } from "./components/Aviso";
 import { ApiError } from "./api/client";
 import App from "./App";
+import { borradores } from "./utils/borradores";
+
+borradores.purgar(); // quitar borradores de más de 7 días
 
 const queryClient = new QueryClient({
   defaultOptions: {

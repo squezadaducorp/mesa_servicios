@@ -60,3 +60,14 @@ def solicitar(servicio_id: int, dto: s.SolicitudServicio, ctx: Contexto = Depend
 def marcar(ticket_id: int, tarea_id: int, dto: s.TareaMarcar, ctx: Contexto = Depends(contexto), session: Session = DbSession):
     x = CatalogoServicioService(session).marcar(ticket_id, tarea_id, dto.lista, ctx)
     return {"id": x.id, "estado": x.estado}
+
+
+@router.post("/tickets/{ticket_id}/tareas", status_code=201, summary="Agregar una subtarea al ticket (responsable del ticket o supervisor)")
+def agregar_subtarea(ticket_id: int, dto: s.SubtareaNueva, ctx: Contexto = Depends(contexto), session: Session = DbSession):
+    x = CatalogoServicioService(session).agregar_tarea(ticket_id, dto.titulo, dto.responsable_id, ctx)
+    return {"id": x.id, "estado": x.estado}
+
+
+@router.delete("/tickets/{ticket_id}/tareas/{tarea_id}", status_code=204, summary="Quitar una subtarea del ticket")
+def quitar_subtarea(ticket_id: int, tarea_id: int, ctx: Contexto = Depends(contexto), session: Session = DbSession):
+    CatalogoServicioService(session).quitar_tarea(ticket_id, tarea_id, ctx)

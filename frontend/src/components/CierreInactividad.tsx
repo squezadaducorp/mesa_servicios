@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
 import { actividad } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -23,6 +23,10 @@ function formato(segundos: number): string {
 export default function CierreInactividad() {
   const { usuario, inactividadMin, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Al volver a entrar, regresar a la misma pantalla (p. ej. el ticket que estaba atendiendo, con su borrador)
+  const aqui = useRef("/");
+  aqui.current = location.pathname + location.search;
   const [restante, setRestante] = useState<number | null>(null); // segundos; null = sin aviso
   const avisando = useRef(false);
   const ultimaEscritura = useRef(0);
@@ -42,8 +46,9 @@ export default function CierreInactividad() {
       cerrando.current = true;
       avisando.current = false;
       setRestante(null);
+      const desde = aqui.current;
       await logout(motivo);
-      navigate("/login", { replace: true });
+      navigate("/login", { replace: true, state: { desde } });
     },
     [logout, navigate],
   );

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField,
+  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField,
 } from "@mui/material";
 import { useCatalogos } from "../api/hooks";
 import type { TicketDetalle } from "../api/types";
 import { NOMBRE_ESTADO } from "../components/Chips";
+import { useAuth } from "../auth/AuthContext";
+import { useAvisoSalir, useBorrador } from "../utils/borradores";
 
 export type Dialogo = "estado" | "asignar" | "escalar" | "cerrar" | "reabrir" | "editar" | "excepcion" | "eliminar" | null;
 
@@ -35,19 +37,35 @@ interface Props {
 
 export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerrar, ejecutar }: Props) {
   const cat = useCatalogos();
-  const [valores, setValores] = useState<Record<string, string>>({});
+  const { usuario } = useAuth();
+  // Lo escrito en cada diálogo (motivo, edición…) queda como borrador por ticket: si el usuario cierra el diálogo
+  // sin querer o cambia de pantalla, al volver a abrirlo lo encuentra igual. «Cancelar» lo descarta.
+  const [valores, setValores, descartar, recuperado] = useBorrador<Record<string, string>>(
+    usuario?.id,
+    abierto && abierto !== "eliminar" ? `ticket.${ticket.id}.dialogo.${abierto}` : null,
+    {},
+  );
   const [enviando, setEnviando] = useState(false);
   const v = (k: string, porDefecto = "") => valores[k] ?? porDefecto;
   const set = (k: string) => (e: { target: { value: string } }) => setValores((x) => ({ ...x, [k]: e.target.value }));
-  const cerrar = () => {
-    setValores({});
+  const hayTexto = Object.values(valores).some((x) => x.trim());
+  useAvisoSalir(!!abierto && hayTexto);
+  const cancelar = () => {
+    descartar();
     onCerrar();
   };
+  // Clic fuera del diálogo o tecla Esc: se cierra, pero lo escrito queda guardado como borrador
+  const cerrar = () => onCerrar();
+  const avisoBorrador = recuperado && hayTexto && (
+    <Alert severity="info" sx={{ mb: 1 }}>
+      Se recuperó lo que había escrito antes. Puede seguir o pulsar «Cancelar» para descartarlo.
+    </Alert>
+  );
   const enviar = async (dialogo: Exclude<Dialogo, null>, datos: Record<string, unknown>) => {
     setEnviando(true);
     try {
       await ejecutar(dialogo, datos);
-      setValores({});
+      descartar();
       onCerrar();
     } catch {
       /* el error se muestra con un aviso; el diálogo sigue abierto */
@@ -57,6 +75,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
   };
 
   const categoria = cat.data?.categorias.find((c) => c.id === ticket.categoria.id);
+  const pendientes = ticket.servicio?.tareas.filter((x) => x.estado !== "LISTA").length ?? 0;
   const estado = v("estado", estadoInicial ?? estadosDestino(ticket.estado)[0] ?? "");
   const catEdit = cat.data?.categorias.find((c) => c.id === Number(v("categoria_id", String(ticket.categoria.id))));
 
@@ -65,6 +84,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "estado"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>Cambiar estado</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField select label="Nuevo estado" value={estado} onChange={set("estado")}>
               {estadosDestino(ticket.estado).map((e) => (
@@ -73,6 +93,11 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
                 </MenuItem>
               ))}
             </TextField>
+            {estado === "RESUELTO" && pendientes > 0 && (
+              <Alert severity="warning">
+                Quedan {pendientes} de {ticket.servicio?.tareas.length} subtareas sin marcar como listas. Revíselas antes de resolver el ticket.
+              </Alert>
+            )}
             {estado === "PENDIENTE_CLIENTE" && (
               <DialogContentText variant="body2">El SLA se pausa hasta que el solicitante responda; se reanuda automáticamente con su comentario.</DialogContentText>
             )}
@@ -88,7 +113,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button
             variant="contained"
             disabled={enviando || !estado || v("comentario").trim().length < MIN_MOTIVO}
@@ -102,6 +127,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "asignar"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>{ticket.responsable ? "Reasignar ticket" : "Asignar ticket"}</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField select label="Responsable" value={v("responsable_id", String(ticket.responsable?.id ?? ""))} onChange={set("responsable_id")}>
               {(categoria?.responsables ?? []).map((r) => (
@@ -122,7 +148,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button
             variant="contained"
             disabled={enviando || !v("responsable_id", String(ticket.responsable?.id ?? ""))}
@@ -136,6 +162,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "escalar"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>Escalar ticket</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <DialogContentText variant="body2" sx={{ mb: 2 }}>
             Se notificará al supervisor de {ticket.categoria.nombre}
             {categoria?.supervisor ? ` (${categoria.supervisor.nombre})` : ""} y a la coordinación de la mesa.
@@ -143,7 +170,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           <TextField label="Motivo del escalamiento" value={v("motivo")} onChange={set("motivo")} multiline minRows={3} fullWidth required />
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button variant="contained" color="warning" disabled={enviando || v("motivo").trim().length < 5} onClick={() => enviar("escalar", { motivo: v("motivo") })}>
             Escalar
           </Button>
@@ -153,10 +180,11 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "cerrar"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>Cerrar ticket</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <TextField label="Motivo del cierre (obligatorio)" helperText="El solicitante lo verá como comentario." value={v("comentario")} onChange={set("comentario")} multiline minRows={3} fullWidth required sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button variant="contained" color="success" disabled={enviando || v("comentario").trim().length < MIN_MOTIVO} onClick={() => enviar("cerrar", { comentario: v("comentario") })}>
             Cerrar ticket
           </Button>
@@ -166,13 +194,14 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "reabrir"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>Reabrir ticket</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <DialogContentText variant="body2" sx={{ mb: 2 }}>
             El SLA continúa desde el tiempo ya consumido.
           </DialogContentText>
           <TextField label="Motivo de la reapertura" value={v("motivo")} onChange={set("motivo")} multiline minRows={3} fullWidth required />
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button variant="contained" disabled={enviando || v("motivo").trim().length < 5} onClick={() => enviar("reabrir", { motivo: v("motivo") })}>
             Reabrir
           </Button>
@@ -182,6 +211,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "editar"} onClose={cerrar} fullWidth maxWidth="md">
         <DialogTitle>Editar ticket</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField label="Asunto" value={v("asunto", ticket.asunto)} onChange={set("asunto")} />
             <TextField label="Descripción" value={v("descripcion", ticket.descripcion)} onChange={set("descripcion")} multiline minRows={4} />
@@ -231,7 +261,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button
             variant="contained"
             disabled={enviando || !v("subcategoria_id", String(ticket.subcategoria.id))}
@@ -251,6 +281,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
       <Dialog open={abierto === "excepcion"} onClose={cerrar} fullWidth maxWidth="sm">
         <DialogTitle>Excepción de SLA</DialogTitle>
         <DialogContent>
+          {avisoBorrador}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField select label="Tipo" value={v("tipo", "EXTENSION")} onChange={set("tipo")}>
               <MenuItem value="EXTENSION">Extensión de plazo (minutos laborables)</MenuItem>
@@ -263,7 +294,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button
             variant="contained"
             disabled={enviando || v("motivo").trim().length < 5}
@@ -286,7 +317,7 @@ export default function TicketDialogos({ ticket, abierto, estadoInicial, onCerra
           <DialogContentText>El ticket dejará de mostrarse. La eliminación es lógica y queda registrada en la auditoría.</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={cerrar}>Cancelar</Button>
+          <Button onClick={cancelar}>Cancelar</Button>
           <Button color="error" variant="contained" disabled={enviando} onClick={() => enviar("eliminar", {})}>
             Eliminar
           </Button>

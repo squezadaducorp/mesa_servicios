@@ -158,6 +158,14 @@ def escalar(ticket_id: int, dto: s.EscalarEntrada, ctx: Contexto = Depends(conte
     return _detalle(svc, ticket_id, ctx)
 
 
+@router.post("/{ticket_id}/recordatorio", response_model=s.TicketDetalle, summary="Enviar ahora un recordatorio al solicitante (Pendiente Cliente)")
+def recordatorio(ticket_id: int, ctx: Contexto = Depends(contexto), session: Session = DbSession):
+    from app.application.services.recordatorio_service import RecordatorioService
+
+    RecordatorioService(session).enviar_ahora(ticket_id, ctx)
+    return _detalle(TicketService(session), ticket_id, ctx)
+
+
 @router.post("/{ticket_id}/cerrar", response_model=s.TicketDetalle, summary="Cerrar ticket (resuelve si aún no lo está)")
 def cerrar(ticket_id: int, dto: s.CerrarEntrada, ctx: Contexto = Depends(contexto), session: Session = DbSession):
     svc = TicketService(session)
