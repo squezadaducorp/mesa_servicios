@@ -22,17 +22,17 @@ def test_subtareas_por_licencia(client, como):
     # El solicitante no puede organizar subtareas
     r = client.post(f"{API}/servicios/tickets/{t['id']}/tareas", json={"titulo": "Licencia 1"}, headers=cliente)
     assert r.status_code == 403
-    denisse = _usuario("denisse.quinga")
-    for i, quien in ((1, None), (2, denisse)):
+    otra = _usuario("claudia.vasquez")
+    for i, quien in ((1, None), (2, otra)):
         r = client.post(f"{API}/servicios/tickets/{t['id']}/tareas", json={"titulo": f"Licencia {i} – ARCSA", "responsable_id": quien}, headers=analista)
         assert r.status_code == 201, r.text
     d = client.get(url, headers=analista).json()
     tareas = d["servicio"]["tareas"]
     assert [x["titulo"] for x in tareas] == ["Licencia 1 – ARCSA", "Licencia 2 – ARCSA"]
-    assert tareas[0]["responsable"] == "David Medina" and tareas[1]["responsable_id"] == denisse
+    assert tareas[0]["responsable"] == "David Medina" and tareas[1]["responsable_id"] == otra
     # Quien recibe la subtarea ve el ticket y puede marcarla
-    assert client.get(url, headers=como("denisse.quinga")).status_code == 200
-    r = client.post(f"{API}/servicios/tickets/{t['id']}/tareas/{tareas[1]['id']}", json={"lista": True}, headers=como("denisse.quinga"))
+    assert client.get(url, headers=como("claudia.vasquez")).status_code == 200
+    r = client.post(f"{API}/servicios/tickets/{t['id']}/tareas/{tareas[1]['id']}", json={"lista": True}, headers=como("claudia.vasquez"))
     assert r.status_code == 200
     # Quitar una subtarea queda en el Historial
     assert client.delete(f"{API}/servicios/tickets/{t['id']}/tareas/{tareas[0]['id']}", headers=analista).status_code == 204
