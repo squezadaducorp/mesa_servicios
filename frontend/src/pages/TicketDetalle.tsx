@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { EditorFormato } from "../components/BarraFormato";
+import { TextoConFormato } from "../components/PasosArticulo";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -521,7 +523,7 @@ export default function TicketDetalle() {
                           </Typography>
                         </Stack>
                         <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                          {c.texto}
+                          <TextoConFormato texto={c.texto} />
                         </Typography>
                         <AdjuntosDeComentario ticketId={t.id} adjuntos={c.adjuntos} />
                         {c.copia_a?.length > 0 && (
@@ -549,18 +551,17 @@ export default function TicketDetalle() {
                           </Alert>
                         )
                       )}
-                      <TextField
+                      <EditorFormato
                         placeholder={interno ? "Nota interna (no la ve el solicitante)" : a.has("nota_interna") ? "Escriba un comentario o «/» para una respuesta rápida" : "Escriba un comentario"}
-                        value={texto}
-                        onChange={(e) => {
-                          const v = e.target.value;
+                        valor={texto}
+                        onCambio={(v, el) => {
                           setTexto(v);
                           if (!v.trim()) setUsada(null);
                           // «/» al inicio de una línea o tras un espacio abre las respuestas rápidas
                           if (a.has("nota_interna") && v.length === texto.length + 1 && /(^|\s)\/$/.test(v)) {
                             setBarraEn(v.length - 1);
                             setFiltroResp("/");
-                            setMenuResp(e.target);
+                            setMenuResp(el);
                           }
                         }}
                         onPaste={(e) => {
@@ -570,10 +571,7 @@ export default function TicketDetalle() {
                             sumarArchivos(imgs, true);
                           }
                         }}
-                        helperText={a.has("adjuntar") ? "Para agregar una captura de pantalla, péguela aquí con Ctrl+V o arrástrela." : undefined}
-                        multiline
-                        minRows={3}
-                        fullWidth
+                        ayuda={a.has("adjuntar") ? "Para agregar una captura de pantalla, péguela aquí con Ctrl+V o arrástrela." : undefined}
                       />
                       <ArchivosPorEnviar archivos={archivos} onQuitar={(i) => setArchivos((xs) => xs.filter((_, j) => j !== i))} />
                       {(texto.trim() || archivos.length > 0) && (

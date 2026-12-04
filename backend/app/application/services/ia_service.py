@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.application.formato import sin_formato
 from app.core.config import settings
 from app.core.limite import Limitador
 from app.core.security import utcnow
@@ -181,7 +182,7 @@ class IaService:
             except Exception:
                 log.exception("Fallo de resumen LLM; se usa resumen extractivo")
         if texto is None:
-            texto = self.local.resumir(t.asunto, t.descripcion, [(c.usuario.nombre, c.texto) for c in comentarios],
+            texto = self.local.resumir(t.asunto, t.descripcion, [(c.usuario.nombre, sin_formato(c.texto)) for c in comentarios],
                                        t.estado_rel.nombre, float(t.sla_consumido_pct or 0))
         t.resumen_ia = texto[:1000]
         self._guardar("RESUMEN", {"texto": texto}, None, proveedor, t.id, usuario_id)
@@ -224,5 +225,5 @@ class IaService:
             f"<descripcion>{dato(t.descripcion)}</descripcion>",
         ]
         for c in comentarios:
-            partes.append(f"<comentario autor=\"{sp.nombre(c.usuario.nombre)}\">{dato(c.texto)}</comentario>")
+            partes.append(f"<comentario autor=\"{sp.nombre(c.usuario.nombre)}\">{dato(sin_formato(c.texto))}</comentario>")
         return "\n".join(partes)

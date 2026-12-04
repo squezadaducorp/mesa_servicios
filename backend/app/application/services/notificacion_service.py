@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from sqlalchemy.orm import Session
 
+from app.application.formato import a_html, sin_formato
 from app.core.config import settings
 from app.core.security import utcnow
 from app.infrastructure.db import models as m
@@ -141,8 +142,8 @@ class NotificacionService:
                 ctx[k] = "Ticket confidencial" if k == "asunto" else "(Contenido confidencial: ábralo en la Mesa de Servicios)"
         asunto, cuerpo = plantilla.asunto, plantilla.cuerpo_html
         for k, v in ctx.items():
-            seguro = v if k.startswith("url") else html.escape(v)
-            asunto = asunto.replace("{" + k + "}", v)
+            seguro = v if k.startswith("url") else a_html(v) if k == "comentario" else html.escape(v)
+            asunto = asunto.replace("{" + k + "}", sin_formato(v) if k == "comentario" else v)
             cuerpo = cuerpo.replace("{" + k + "}", seguro)
         if ctx.get("url_seguimiento") and "{url_seguimiento}" not in plantilla.cuerpo_html:
             cuerpo += BOTON_SEGUIMIENTO.replace("{url_seguimiento}", ctx["url_seguimiento"])

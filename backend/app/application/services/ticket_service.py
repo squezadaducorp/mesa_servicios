@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
+from app.application.formato import sin_formato
 from app.application.errores import Conflicto, Contexto, NoEncontrado, Prohibido, ReglaNegocio
 from app.application.schemas import esquemas as s
 from app.application.services.aprobacion_service import AprobacionService
@@ -744,13 +745,14 @@ class TicketService:
         if archivos:
             self.session.flush()
         es_solicitante = t.solicitante_id == u.id and not self.es_gestor(u, t)
+        resumen_txt = sin_formato(texto)[:200]   # la campana muestra el texto sin marcas de formato
         visualizadores = VisualizadorService(self.session)
         if not dto.es_interno:
-            visualizadores.avisar(t, u.id, "RESPUESTA", f"{t.numero}: {u.nombre} respondió", f"{u.nombre}: {texto[:200]}")
+            visualizadores.avisar(t, u.id, "RESPUESTA", f"{t.numero}: {u.nombre} respondió", f"{u.nombre}: {resumen_txt}")
         if not es_solicitante and not self.es_gestor(u, t) and not dto.es_interno and visualizadores.es_visualizador(u, t):
             # Comentario de un visualizador: lo leen el responsable y el solicitante
             self.notif.notificar([t.responsable, t.solicitante], "COMENTARIO", f"{t.numero}: comentario de {u.nombre}",
-                                 f"{u.nombre} (visualizador): {texto[:200]}", t)
+                                 f"{u.nombre} (visualizador): {resumen_txt}", t)
             t.fecha_actualizacion = ahora
             return c
         if es_solicitante:
@@ -759,16 +761,16 @@ class TicketService:
                 self._aplicar_estado(t, Estado.PENDIENTE_CLIENTE, Estado.EN_PROCESO, None, ctx, ahora,
                                      motivo="Automático: el solicitante respondió")
                 self._hist(t, u, "REANUDACION", None, None, None, "El solicitante respondió; SLA reanudado", ahora)
-            self.notif.notificar([t.responsable], "COMENTARIO", f"{t.numero}: nuevo comentario", f"{u.nombre}: {texto[:200]}", t)
+            self.notif.notificar([t.responsable], "COMENTARIO", f"{t.numero}: nuevo comentario", f"{u.nombre}: {resumen_txt}", t)
         else:
             if t.responsable and t.responsable_id != u.id:
                 # Comenta otra persona del equipo (supervisor, mesa, tarea): el responsable se entera, también de notas internas
                 que = "nota interna" if dto.es_interno else "comentario"
                 self.notif.notificar([t.responsable], "COMENTARIO", f"{t.numero}: {que} de {u.nombre}",
-                                     f"{u.nombre}: {texto[:200]}", t)
+                                     f"{u.nombre}: {resumen_txt}", t)
             if not dto.es_interno:
                 self.sla.registrar_primera_respuesta(t, ahora)
-                self.notif.notificar([t.solicitante], "COMENTARIO", f"{t.numero}: respuesta del equipo", f"{u.nombre}: {texto[:200]}", t)
+                self.notif.notificar([t.solicitante], "COMENTARIO", f"{t.numero}: respuesta del equipo", f"{u.nombre}: {resumen_txt}", t)
                 # Sin lista explícita se usan las personas en copia del ticket; una lista vacía no copia a nadie
                 copias = self.copias(t) if dto.copia_a is None else dto.copia_a
                 c.copia_a = unir(self.responder_por_correo(t, u, texto, copias))

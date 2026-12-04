@@ -100,3 +100,13 @@ def test_recordatorio_manual(client, como):
     r = client.post(f"{url}/recordatorio", headers=analista)
     assert r.status_code == 200 and r.json()["recordatorios"]["enviados"][0]["manual"] is True
     assert client.post(f"{url}/recordatorio", headers=cliente).status_code in (403, 422)
+
+
+def test_formato_en_comentarios():
+    from app.application.formato import a_html, sin_formato
+
+    assert a_html("[b]Hola[/b] <script>") == "<b>Hola</b> &lt;script&gt;"
+    assert a_html("[color=#C62828]urgente[/color] y [i]sin cerrar") == '<span style="color:#C62828">urgente</span> y <i>sin cerrar</i>'
+    assert a_html("[b][i]x[/b]y[/i]") == "<b><i>x</i></b><i>y</i>"
+    assert a_html("[color=red]no[/color]") == "[color=red]no"   # color no válido: queda como texto
+    assert sin_formato("[b]Falta[/b] la [u]factura[/u]") == "Falta la factura"
