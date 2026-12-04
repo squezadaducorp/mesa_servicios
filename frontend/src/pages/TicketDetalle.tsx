@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { EditorFormato } from "../components/BarraFormato";
+import { TextoConFormato } from "../components/PasosArticulo";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,6 +25,10 @@ import MailOutlineIcon from "@mui/icons-material/EmailOutlined";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
 import EventRepeatIcon from "@mui/icons-material/EventRepeat";
 import AddPhotoIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
+import CloudDoneIcon from "@mui/icons-material/CloudDoneOutlined";
+import { useAuth } from "../auth/AuthContext";
+import { AvisoRecordatorioSolicitante, PanelRecordatorios } from "../components/RecordatoriosPendiente";
+import { useArchivosBorrador, useAvisoSalir, useBorrador } from "../utils/borradores";
 import { api, del, descargar, get, patch, post, put } from "../api/client";
 import type { Adjunto, RespuestaParaTicket, Riesgo, TextoIa, TicketDetalle as Ticket } from "../api/types";
 import MenuRespuestas from "../components/MenuRespuestas";
@@ -121,6 +127,8 @@ const ACCION_HISTORIAL: Record<string, string> = {
   COPIAS: "Actualizó las personas en copia",
   VISUALIZADOR: "Visualizadores",
   ESCALAMIENTO_PROVEEDOR: "Escaló a proveedor",
+  TAREA: "Subtareas",
+  RECORDATORIO: "Recordatorio al solicitante",
 };
 
 const ORIGEN_COPIA: Record<string, string> = {
@@ -157,10 +165,20 @@ export default function TicketDetalle() {
   const [estadoInicial, setEstadoInicial] = useState<string>();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [escalarProv, setEscalarProv] = useState(false);
-  const [texto, setTexto] = useState("");
-  const [interno, setInterno] = useState(false);
+  const { usuario } = useAuth();
+  // Lo escrito se guarda como borrador por usuario y ticket: no se pierde al cambiar de pantalla o recargar
+  const [texto, setTexto, descartarTexto, textoRecuperado] = useBorrador(usuario?.id, id ? `ticket.${id}.comentario` : null, "");
+  const [interno, setInterno, descartarInterno] = useBorrador(usuario?.id, id ? `ticket.${id}.interno` : null, false);
   // Capturas de pantalla (Ctrl+V, arrastrar o elegir) y archivos que van con el comentario
-  const [archivos, setArchivos] = useState<File[]>([]);
+  const [archivos, setArchivos] = useArchivosBorrador(usuario?.id, id ? `ticket.${id}.archivos` : null);
+  useAvisoSalir(!!texto.trim() || archivos.length > 0);
+  const descartarComentario = () => {
+    descartarTexto();
+    descartarInterno();
+    setArchivos([]);
+    setUsada(null);
+    setCopiaA(null);
+  };
   const sumarArchivos = async (nuevos: File[], pegados = false) => {
     const { copias, fallidos } = await copiarEnMemoria(nuevos);
     if (fallidos.length) avisar(avisoNoLeidos(fallidos), "error");
@@ -209,11 +227,7 @@ export default function TicketDetalle() {
       actualizar(n);
       const destino = usada?.estado_destino;
       const titulo = usada?.titulo ?? "sin título";
-      setTexto("");
-      setArchivos([]);
-      setInterno(false);
-      setCopiaA(null);
-      setUsada(null);
+      descartarComentario();
       // La respuesta rápida puede además cambiar el estado (p. ej. a Pendiente Cliente)
       if (destino && destino !== n.estado && n.acciones.includes("cambiar_estado") && estadosDestino(n.estado).includes(destino)) {
         try {
@@ -223,6 +237,15 @@ export default function TicketDetalle() {
           avisar(mensajeError(e), "error");
         }
       }
+    },
+    onError: (e) => avisar(mensajeError(e), "error"),
+  });
+
+  const recordar = useMutation({
+    mutationFn: () => post<Ticket>(`/tickets/${id}/recordatorio`),
+    onSuccess: (n) => {
+      actualizar(n);
+      avisar("Recordatorio enviado al solicitante");
     },
     onError: (e) => avisar(mensajeError(e), "error"),
   });
@@ -443,6 +466,10 @@ export default function TicketDetalle() {
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 2fr) minmax(320px, 1fr)" }, alignItems: "start" }}>
         <Stack spacing={2} sx={{ minWidth: 0 }}>
+          {t.recordatorios && a.has("nota_interna") && (
+        <PanelRecordatorios r={t.recordatorios} puedeGestionar={a.has("cambiar_estado")} enviando={recordar.isPending}
+          onEnviar={() => recordar.mutate()} onCerrar={() => abrir("cerrar")} />
+      )}
           <Paper sx={{ p: { xs: 2, md: 3 } }}>
             <Typography variant="subtitle2" sx={{ color: "text.secondary", mb: 1 }}>
               Descripción
@@ -451,6 +478,10 @@ export default function TicketDetalle() {
               {t.descripcion}
             </Typography>
           </Paper>
+
+          {(t.servicio || a.has("subtareas")) && (
+            <PanelTareas ticketId={t.id} s={t.servicio ?? null} onCambio={() => q.refetch()} puedeOrganizar={a.has("subtareas")} responsableTicketId={t.responsable?.id} />
+          )}
 
           <Paper>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" sx={{ px: 1, borderBottom: "1px solid #E3E8F0" }}>
@@ -492,7 +523,7 @@ export default function TicketDetalle() {
                           </Typography>
                         </Stack>
                         <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                          {c.texto}
+                          <TextoConFormato texto={c.texto} />
                         </Typography>
                         <AdjuntosDeComentario ticketId={t.id} adjuntos={c.adjuntos} />
                         {c.copia_a?.length > 0 && (
@@ -514,22 +545,23 @@ export default function TicketDetalle() {
                     >
                       <Divider sx={{ mb: 2 }} />
                       {t.estado === "PENDIENTE_CLIENTE" && !a.has("nota_interna") && (
-                        <Alert severity="info" sx={{ mb: 1.5 }}>
-                          El equipo espera su respuesta. Al comentar, el ticket vuelve a atención y el SLA se reanuda.
-                        </Alert>
+                        t.recordatorios ? <AvisoRecordatorioSolicitante r={t.recordatorios} /> : (
+                          <Alert severity="info" sx={{ mb: 1.5 }}>
+                            El equipo espera su respuesta. Al comentar, el ticket vuelve a atención y el SLA se reanuda.
+                          </Alert>
+                        )
                       )}
-                      <TextField
+                      <EditorFormato
                         placeholder={interno ? "Nota interna (no la ve el solicitante)" : a.has("nota_interna") ? "Escriba un comentario o «/» para una respuesta rápida" : "Escriba un comentario"}
-                        value={texto}
-                        onChange={(e) => {
-                          const v = e.target.value;
+                        valor={texto}
+                        onCambio={(v, el) => {
                           setTexto(v);
                           if (!v.trim()) setUsada(null);
                           // «/» al inicio de una línea o tras un espacio abre las respuestas rápidas
                           if (a.has("nota_interna") && v.length === texto.length + 1 && /(^|\s)\/$/.test(v)) {
                             setBarraEn(v.length - 1);
                             setFiltroResp("/");
-                            setMenuResp(e.target);
+                            setMenuResp(el);
                           }
                         }}
                         onPaste={(e) => {
@@ -539,12 +571,18 @@ export default function TicketDetalle() {
                             sumarArchivos(imgs, true);
                           }
                         }}
-                        helperText={a.has("adjuntar") ? "Para agregar una captura de pantalla, péguela aquí con Ctrl+V o arrástrela." : undefined}
-                        multiline
-                        minRows={3}
-                        fullWidth
+                        ayuda={a.has("adjuntar") ? "Para agregar una captura de pantalla, péguela aquí con Ctrl+V o arrástrela." : undefined}
                       />
                       <ArchivosPorEnviar archivos={archivos} onQuitar={(i) => setArchivos((xs) => xs.filter((_, j) => j !== i))} />
+                      {(texto.trim() || archivos.length > 0) && (
+                        <Stack direction="row" spacing={1} sx={{ mt: 0.5, alignItems: "center" }}>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                            <CloudDoneIcon sx={{ fontSize: 16 }} />
+                            {textoRecuperado ? "Se recuperó lo que había escrito. Se sigue guardando automáticamente." : "Borrador guardado automáticamente"}
+                          </Typography>
+                          <Button size="small" color="inherit" onClick={descartarComentario}>Descartar</Button>
+                        </Stack>
+                      )}
                       {a.has("copias") && !interno && (
                         <Box sx={{ mt: 1.5 }}>
                           <CampoCorreos
@@ -858,7 +896,6 @@ export default function TicketDetalle() {
 
           <PanelAprobacion t={t} />
 
-          {t.servicio && <PanelTareas ticketId={t.id} s={t.servicio} onCambio={() => q.refetch()} />}
 
           {t.equipo && (
             <Paper sx={{ p: 2.5 }}>

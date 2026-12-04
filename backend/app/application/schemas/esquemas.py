@@ -634,6 +634,7 @@ class TicketDetalle(Modelo):
     avisos: list[dict] = Field(default_factory=list, description="Avisos generales a los que pertenece")
     seguimiento_url: str | None = Field(default=None, description="Enlace de seguimiento sin cuenta que recibe el solicitante")
     servicio: dict | None = Field(default=None, description="Formulario del catálogo de servicios y sus tareas")
+    recordatorios: dict | None = Field(default=None, description="Recordatorios al solicitante en Pendiente Cliente")
     visualizadores: list[dict] = Field(default_factory=list, description="Personas que siguen el ticket desde la Mesa (34)")
     es_visualizador: bool = False
     proveedor_caso: dict | None = Field(default=None, description="Caso abierto con un proveedor externo (33)")

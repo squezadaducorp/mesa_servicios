@@ -103,6 +103,19 @@ export interface ExtrasTercera {
   avisos?: AvisoDeTicket[];
   seguimiento_url?: string | null;
   servicio?: import("./cuarta").ServicioTicket | null;
+  recordatorios?: RecordatoriosPendiente | null;
+}
+
+/** Recordatorios al solicitante mientras el ticket está en Pendiente Cliente. */
+export interface RecordatoriosPendiente {
+  desde: string;
+  motivo: string | null;
+  total: number;
+  dias: number;
+  enviados: { n: number; fecha: string; manual: boolean }[];
+  proximo: string | null;
+  limite_cierre: string | null;
+  sin_respuesta: boolean;
 }
 
 export interface LoteResultado {

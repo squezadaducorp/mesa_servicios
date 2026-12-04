@@ -49,6 +49,7 @@ import { get, post } from "../api/client";
 import type { Notificacion } from "../api/types";
 import { P } from "../utils/permisos";
 import { tiempoRelativo } from "../utils/formato";
+import { borradores } from "../utils/borradores";
 import { marca } from "../theme";
 
 const ANCHO = 252;
@@ -369,6 +370,7 @@ export default function Layout() {
             <MenuItem
               onClick={async () => {
                 setMenuUsuario(null);
+                if (usuario) borradores.borrarDelUsuario(usuario.id); // equipo compartido: no dejar borradores
                 await logout();
                 navigate("/login");
               }}

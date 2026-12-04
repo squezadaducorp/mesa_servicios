@@ -98,6 +98,14 @@ def ciclo_cierre_automatico() -> int:
         return cerrados
 
 
+def ciclo_recordatorios() -> dict:
+    """Recordatorios al solicitante de los tickets en Pendiente Cliente (no cierra tickets)."""
+    from app.application.services.recordatorio_service import RecordatorioService
+
+    with SessionLocal() as session:
+        return RecordatorioService(session).procesar()
+
+
 def ciclo_ausencias() -> dict:
     """Inicia y termina las ausencias programadas (reasigna y devuelve tickets)."""
     from app.application.services.ausencia_service import AusenciaService
@@ -253,7 +261,7 @@ def ciclo_cumplimiento() -> dict:
 
 def ejecutar_ciclo() -> None:
     for nombre, fn in (("ausencias", ciclo_ausencias), ("sla", ciclo_sla), ("resumen", ciclo_resumen_diario),
-                       ("cierre", ciclo_cierre_automatico), ("recurrentes", ciclo_recurrentes), ("reportes", ciclo_reportes),
+                       ("cierre", ciclo_cierre_automatico), ("recordatorios", ciclo_recordatorios), ("recurrentes", ciclo_recurrentes), ("reportes", ciclo_reportes),
                        ("aprobaciones", ciclo_aprobaciones), ("cumplimiento", ciclo_cumplimiento),
                        ("buzon", ciclo_buzon), ("correo", ciclo_correos),
                        ("teams", ciclo_teams), ("entra", ciclo_entra)):

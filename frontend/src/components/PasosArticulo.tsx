@@ -32,7 +32,7 @@ export interface Paso {
 }
 
 const MARCA_IMAGEN = /\[imagen:(\d+)\]/g;
-const ETIQUETA = /\[(\/?)(b|i|u|color)(?:=(#[0-9a-fA-F]{6}))?\]/g;
+export const ETIQUETA = /\[(\/?)(b|i|u|color)(?:=(#[0-9a-fA-F]{6}))?\]/g;
 
 export const COLORES = [
   { nombre: "Rojo", valor: "#C62828" },

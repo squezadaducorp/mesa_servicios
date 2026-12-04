@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { TextoConFormato } from "../../components/PasosArticulo";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -146,7 +147,7 @@ export default function SeguimientoPublico() {
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {c.autor} <Typography component="span" variant="caption" color="text.secondary">· {fechaHora(c.fecha)}</Typography>
                         </Typography>
-                        <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>{c.texto}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}><TextoConFormato texto={c.texto} /></Typography>
                       </Box>
                     </Stack>
                   ))}

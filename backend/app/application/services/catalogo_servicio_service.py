@@ -307,6 +307,57 @@ class CatalogoServicioService:
                                  "Confirme con el solicitante y resuelva el ticket.", t)
         return x
 
+    def _ticket_editable(self, ticket_id: int, ctx: Contexto):
+        from app.application.services.ticket_service import TicketService
+
+        u = ctx.usuario
+        svc = TicketService(self.session)
+        t = svc.obtener(ticket_id, u)
+        if not svc.es_gestor(u, t):
+            raise Prohibido("Solo el responsable del ticket o la supervisión pueden organizar las subtareas")
+        if t.estado in (Estado.POR_APROBAR, Estado.RESUELTO, Estado.CANCELADO, Estado.CERRADO):
+            raise ReglaNegocio("El ticket no está en atención")
+        return svc, t, u
+
+    def agregar_tarea(self, ticket_id: int, titulo: str, responsable_id: int | None, ctx: Contexto) -> m.TicketTarea:
+        svc, t, u = self._ticket_editable(ticket_id, ctx)
+        titulo = titulo.strip()
+        if len(titulo) < 3:
+            raise ReglaNegocio("Escriba qué hay que hacer (mínimo 3 caracteres)")
+        persona = None
+        if responsable_id:
+            persona = self.session.get(m.Usuario, responsable_id)
+            if persona is None or not persona.activo:
+                raise ReglaNegocio("La persona elegida no está activa")
+        actuales = self.tareas(t.id)
+        if len(actuales) >= 50:
+            raise ReglaNegocio("Un ticket puede tener hasta 50 subtareas")
+        ahora = utcnow()
+        x = m.TicketTarea(ticket_id=t.id, titulo=titulo[:200], responsable_id=(persona.id if persona else t.responsable_id),
+                          orden=max([y.orden for y in actuales], default=0) + 1, fecha=ahora)
+        self.session.add(x)
+        self.session.flush()
+        quien = persona.nombre if persona else (t.responsable.nombre if t.responsable else "sin responsable")
+        svc._hist(t, u, "TAREA", "tarea", None, "PENDIENTE", f"Subtarea agregada: {x.titulo} ({quien})"[:500], ahora)
+        t.fecha_actualizacion = ahora
+        self.auditoria.registrar(ctx, AccionAuditoria.TAREA_CREADA, "ticket", t.id, {"numero": t.numero, "tarea": x.titulo, "responsable_id": x.responsable_id})
+        if persona and persona.id != u.id:
+            self.notif.notificar([persona], "TAREA_ASIGNADA", f"{t.numero}: subtarea para usted", x.titulo, t)
+            if persona.id != t.responsable_id:
+                self.notif.correo("TAREA_ASIGNADA", [persona], t, tarea=x.titulo)
+        return x
+
+    def quitar_tarea(self, ticket_id: int, tarea_id: int, ctx: Contexto) -> None:
+        svc, t, u = self._ticket_editable(ticket_id, ctx)
+        x = self.session.get(m.TicketTarea, tarea_id)
+        if x is None or x.ticket_id != t.id:
+            raise NoEncontrado("Tarea no encontrada")
+        ahora = utcnow()
+        svc._hist(t, u, "TAREA", "tarea", x.estado, None, f"Subtarea quitada: {x.titulo}"[:500], ahora)
+        t.fecha_actualizacion = ahora
+        self.auditoria.registrar(ctx, AccionAuditoria.TAREA_ELIMINADA, "ticket", t.id, {"numero": t.numero, "tarea": x.titulo})
+        self.session.delete(x)
+
     def de_ticket(self, t: m.Ticket, u: m.Usuario, gestor: bool) -> dict | None:
         sol = self.session.get(m.TicketSolicitudServicio, t.id)
         tareas = self.tareas(t.id)

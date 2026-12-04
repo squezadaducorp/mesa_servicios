@@ -16,6 +16,8 @@ import LockIcon from "@mui/icons-material/Lock";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
+import CloudDoneIcon from "@mui/icons-material/CloudDoneOutlined";
+import { borradores, useArchivosBorrador, useAvisoSalir } from "../utils/borradores";
 import type { AvisoGeneral } from "../api/tercera";
 import { api, get, post } from "../api/client";
 import { useCatalogos } from "../api/hooks";
@@ -33,34 +35,95 @@ import { IconoEquipo, TIPOS } from "./admin/Inventario";
 const MAX_ARCHIVOS = 10;
 const MAX_ENVIO_MB = 24;
 
+const CLAVE_BORRADOR = "ticket.nuevo";
+interface BorradorNuevo {
+  asunto: string;
+  descripcion: string;
+  categoriaId: number | "";
+  subId: number | "";
+  prioridadId: number | "";
+  clienteId: number | "";
+  responsableId: number | "";
+  canal: string;
+  telefono: string;
+  correo: string;
+  paraOtro: boolean;
+  persona: PersonaEnNombre | null;
+  motivo: string;
+  equipoId: number | null;
+}
+
 export default function TicketNuevo() {
   const { usuario, puede } = useAuth();
   const cat = useCatalogos();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const avisar = useAviso();
-  const [asunto, setAsunto] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [categoriaId, setCategoriaId] = useState<number | "">("");
-  const [subId, setSubId] = useState<number | "">("");
-  const [prioridadId, setPrioridadId] = useState<number | "">("");
-  const [clienteId, setClienteId] = useState<number | "">("");
-  const [responsableId, setResponsableId] = useState<number | "">("");
-  const [canal, setCanal] = useState("PORTAL");
-  const [telefono, setTelefono] = useState(usuario?.telefono ?? "");
-  const [correo, setCorreo] = useState(usuario?.correo ?? "");
-  const [archivos, setArchivos] = useState<File[]>([]);
+  // Borrador del formulario: se guarda mientras escribe y se recupera si cambia de pantalla o recarga
+  const [b] = useState(() => (usuario ? borradores.leer<BorradorNuevo>(usuario.id, CLAVE_BORRADOR) : undefined));
+  const [asunto, setAsunto] = useState(b?.asunto ?? "");
+  const [descripcion, setDescripcion] = useState(b?.descripcion ?? "");
+  const [categoriaId, setCategoriaId] = useState<number | "">(b?.categoriaId ?? "");
+  const [subId, setSubId] = useState<number | "">(b?.subId ?? "");
+  const [prioridadId, setPrioridadId] = useState<number | "">(b?.prioridadId ?? "");
+  const [clienteId, setClienteId] = useState<number | "">(b?.clienteId ?? "");
+  const [responsableId, setResponsableId] = useState<number | "">(b?.responsableId ?? "");
+  const [canal, setCanal] = useState(b?.canal ?? "PORTAL");
+  const [telefono, setTelefono] = useState(b?.telefono ?? usuario?.telefono ?? "");
+  const [correo, setCorreo] = useState(b?.correo ?? usuario?.correo ?? "");
+  const [archivos, setArchivos] = useArchivosBorrador(usuario?.id, `${CLAVE_BORRADOR}.archivos`);
   const [arrastrando, setArrastrando] = useState(false);
   const [sug, setSug] = useState<SugerenciaTicket | null>(null);
   const [analizando, setAnalizando] = useState(false);
-  const [tocado, setTocado] = useState({ categoria: false, prioridad: false });
+  // Lo recuperado del borrador cuenta como elegido por el usuario: la IA no lo cambia
+  const [tocado, setTocado] = useState({ categoria: !!b?.categoriaId, prioridad: !!b?.prioridadId });
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [params] = useSearchParams();
-  const [paraOtro, setParaOtro] = useState(false);
-  const [persona, setPersona] = useState<PersonaEnNombre | null>(null);
-  const [motivo, setMotivo] = useState("");
-  const [equipoId, setEquipoId] = useState<number | null>(Number(params.get("equipo")) || null);
+  const [paraOtro, setParaOtro] = useState(b?.paraOtro ?? false);
+  const [persona, setPersona] = useState<PersonaEnNombre | null>(b?.persona ?? null);
+  const [motivo, setMotivo] = useState(b?.motivo ?? "");
+  const [equipoId, setEquipoId] = useState<number | null>(Number(params.get("equipo")) || b?.equipoId || null);
+  const [recuperado, setRecuperado] = useState(!!b);
+  const hayCambios = !!(asunto.trim() || descripcion.trim() || motivo.trim() || archivos.length);
+  useAvisoSalir(hayCambios && !enviando);
+  useEffect(() => {
+    if (!usuario) return;
+    if (!asunto.trim() && !descripcion.trim() && !motivo.trim()) {
+      borradores.borrar(usuario.id, CLAVE_BORRADOR);
+      return;
+    }
+    borradores.guardar<BorradorNuevo>(usuario.id, CLAVE_BORRADOR, {
+      asunto, descripcion, categoriaId, subId, prioridadId, clienteId, responsableId, canal, telefono, correo, paraOtro, persona, motivo, equipoId,
+    });
+  }, [usuario, asunto, descripcion, categoriaId, subId, prioridadId, clienteId, responsableId, canal, telefono, correo, paraOtro, persona, motivo, equipoId]);
+  const terminarBorrador = () => {
+    if (usuario) {
+      borradores.borrar(usuario.id, CLAVE_BORRADOR);
+      borradores.borrar(usuario.id, `${CLAVE_BORRADOR}.archivos`);
+    }
+  };
+  const descartarBorrador = () => {
+    terminarBorrador();
+    setAsunto("");
+    setDescripcion("");
+    setCategoriaId("");
+    setSubId("");
+    setPrioridadId("");
+    setClienteId("");
+    setResponsableId("");
+    setCanal("PORTAL");
+    setTelefono(usuario?.telefono ?? "");
+    setCorreo(usuario?.correo ?? "");
+    setArchivos([]);
+    setParaOtro(false);
+    setPersona(null);
+    setMotivo("");
+    setEquipoId(null);
+    setTocado({ categoria: false, prioridad: false });
+    setSug(null);
+    setRecuperado(false);
+  };
   const [kbSug, setKbSug] = useState<KbResumen[]>([]);
   const [kbVistos, setKbVistos] = useState<number[]>([]);
   const [kbAbierto, setKbAbierto] = useState<KbArticulo | null>(null);
@@ -93,6 +156,7 @@ export default function TicketNuevo() {
     try {
       await post(`/avisos/${aviso.id}/afecta`, { comentario: descripcion.trim().slice(0, 500) || null });
       qc.invalidateQueries({ queryKey: ["avisos"] });
+      terminarBorrador();
       avisar("Listo: quedó registrado y le avisaremos por correo cuando se resuelva");
       navigate("/tickets", { replace: true });
     } catch (e) {
@@ -126,6 +190,7 @@ export default function TicketNuevo() {
   const resuelto = async (id: number) => {
     try {
       await post(`/conocimiento/${id}/evitar-ticket`);
+      terminarBorrador();
       avisar("¡Qué bien que se resolvió! No se creó ningún ticket.");
       navigate("/tickets", { replace: true });
     } catch (e) {
@@ -220,6 +285,7 @@ export default function TicketNuevo() {
       } else {
         t = await post<TicketDetalle>("/tickets", datos);
       }
+      terminarBorrador();
       qc.invalidateQueries({ queryKey: ["tickets"] });
       avisar(archivos.length ? `Ticket ${t.numero} creado con ${archivos.length} archivo${archivos.length === 1 ? "" : "s"}` : `Ticket ${t.numero} creado`);
       navigate(`/tickets/${t.id}`, { replace: true });
@@ -237,6 +303,11 @@ export default function TicketNuevo() {
         <Paper sx={{ p: 3 }}>
           <Stack spacing={2}>
             {error && <Alert severity="error">{error}</Alert>}
+            {recuperado && hayCambios && (
+              <Alert severity="info" icon={<CloudDoneIcon />} action={<Button color="inherit" size="small" onClick={descartarBorrador}>Descartar</Button>}>
+                Se recuperó el ticket que estaba escribiendo. Puede continuar donde lo dejó.
+              </Alert>
+            )}
             {puedeEnNombre && (
               <Box>
                 <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>¿Para quién es este ticket?</Typography>

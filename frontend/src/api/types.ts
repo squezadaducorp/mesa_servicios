@@ -250,7 +250,7 @@ export interface Escalamiento {
 export type AccionTicket =
   | "editar" | "asignar" | "cambiar_estado" | "escalar" | "cerrar" | "reabrir" | "comentar"
   | "nota_interna" | "copias" | "adjuntar" | "excepcion_sla" | "eliminar" | "ia" | "calificar" | "vincular"
-  | "escalar_proveedor" | "seguir" | "dejar_seguir" | "visualizadores" | "clasificar";
+  | "escalar_proveedor" | "seguir" | "dejar_seguir" | "visualizadores" | "clasificar" | "subtareas";
 
 export interface CopiaTicket {
   correo: string;
