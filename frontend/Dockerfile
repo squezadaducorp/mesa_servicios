@@ -9,7 +9,7 @@ RUN npm run build
 # Servidor estático + proxy a la API (usuario sin privilegios, puertos 8080/8443)
 # Imagen oficial de nginx 1.30.8 (corrige las CVE de 1.30.6) adaptada para correr sin privilegios, igual que
 # nginxinc/nginx-unprivileged, que aún no publica 1.30.8. Cuando la publique se puede volver a ella.
-FROM nginx:1.30.8-alpine
+FROM nginx:1.31.0-alpine
 # Parches de seguridad de Alpine publicados después de la imagen base (zlib, tiff, pcre2…)
 RUN apk upgrade --no-cache \
  && sed -i '/^user /d' /etc/nginx/nginx.conf \
